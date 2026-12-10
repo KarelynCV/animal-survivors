@@ -1739,6 +1739,141 @@ export function crearRobotote() {
   return r;
 }
 
+// ===== La Máquina Fusión: un robot chibi con la cabeza de vidrio, y Hienerisa y Zorrevolo adentro =====
+export function crearMaquina() {
+  const raiz = new THREE.Group();
+  const cuerpo = new THREE.Group();
+  raiz.add(cuerpo);
+  const metal = matRobot.metal;
+  const oscuro = matRobot.oscuro;
+  const vino = toon(0x7b1e3a, true);
+  const arena = toon(0xdcbb8c, true);
+  const naranja = toon(0xf08a3c, true);
+  const cafe = toon(0x6e5142, true);
+
+  // Cuerpo redondo de metal con la panza vinotinto y lucecitas
+  cuerpo.add(esfera(0.62, metal, 0, 0.72, 0, 1.1, 0.95, 1, true));
+  const panza = pieza(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 24), vino, 0, 0.72, 0.6, 1.2, 1, 1, true);
+  panza.rotation.x = Math.PI / 2;
+  cuerpo.add(panza);
+  const luces = [];
+  for (let i = 0; i < 3; i++) {
+    const luz = esfera(0.05, new THREE.MeshBasicMaterial({ color: [0xff3b3b, 0xffd54f, 0x5ee7ff][i] }), -0.14 + i * 0.14, 0.72, 0.65);
+    cuerpo.add(luz);
+    luces.push(luz);
+  }
+
+  // Patitas cortas
+  const piernas = [];
+  for (const lado of [-1, 1]) {
+    const pierna = new THREE.Group();
+    pierna.position.set(0.3 * lado, 0.32, 0.05);
+    pierna.add(esfera(0.2, oscuro, 0, -0.12, 0, 1, 0.9, 1.2, true));
+    cuerpo.add(pierna);
+    piernas.push(pierna);
+  }
+
+  // Brazo izquierdo: lanzabombas color arena (de Hienerisa). Brazo derecho: pinza naranja (de Zorrevolo).
+  const brazoIzq = new THREE.Group();
+  brazoIzq.position.set(-0.68, 0.95, 0.05);
+  brazoIzq.add(esfera(0.16, metal, 0, 0, 0, 1, 1, 1, true));
+  const cano = pieza(new THREE.CylinderGeometry(0.11, 0.14, 0.5, 16), arena, 0, -0.12, 0.25, 1, 1, 1, true);
+  cano.rotation.x = Math.PI / 2;
+  brazoIzq.add(cano);
+  brazoIzq.add(pieza(new THREE.TorusGeometry(0.11, 0.035, 8, 16), oscuro, 0, -0.12, 0.5, 1, 1, 1, true));
+  cuerpo.add(brazoIzq);
+  const brazoDer = new THREE.Group();
+  brazoDer.position.set(0.68, 0.95, 0.05);
+  brazoDer.add(esfera(0.16, metal, 0, 0, 0, 1, 1, 1, true));
+  brazoDer.add(pieza(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 10), oscuro, 0, -0.2, 0));
+  for (const dedo of [-1, 1]) {
+    const pinza = pieza(new THREE.ConeGeometry(0.08, 0.28, 8), naranja, 0.07 * dedo, -0.45, 0, 1, 1, 1, true);
+    pinza.rotation.z = Math.PI - 0.35 * dedo;
+    brazoDer.add(pinza);
+  }
+  cuerpo.add(brazoDer);
+
+  // Cola: mitad de hiena (arena con manchas) y mitad de zorro (naranja con punta blanca)
+  const cola = new THREE.Group();
+  cola.position.set(0, 0.5, -0.5);
+  const base = esfera(0.16, arena, 0, 0.12, -0.12, 1, 1, 1.5, true);
+  base.rotation.x = 0.75;
+  cola.add(base);
+  cola.add(esfera(0.05, cafe, 0.12, 0.15, -0.14));
+  const medio = esfera(0.22, naranja, 0, 0.36, -0.38, 1, 1, 1.4, true);
+  medio.rotation.x = 0.75;
+  cola.add(medio);
+  cola.add(esfera(0.15, mat.blanco, 0, 0.58, -0.6, 1, 1, 1.2, true));
+  cuerpo.add(cola);
+
+  // Cabeza grandota: la mitad de abajo es de metal con la cara, la de arriba es una cúpula de vidrio
+  const cabeza = new THREE.Group();
+  cabeza.position.y = 1.72;
+  cuerpo.add(cabeza);
+  const R = 0.82;
+  cabeza.add(pieza(new THREE.SphereGeometry(R, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), metal, 0, 0, 0, 1.1, 0.85, 1, true));
+  cabeza.add(pieza(new THREE.CylinderGeometry(R * 1.1, R * 1.1, 0.04, 32), oscuro, 0, 0.01, 0, 1, 1, 1 / 1.1)); // piso de la cabina
+  cabeza.add(pieza(new THREE.TorusGeometry(R, 0.05, 8, 40), oscuro, 0, 0.02, 0, 1.1, 1, 1).rotateX(Math.PI / 2));
+  // Cara: ojos rojos de bravo y una rejilla como boca
+  for (const lado of [-1, 1]) {
+    const ojo = esfera(0.1, matRobot.ojo, 0.27 * lado, -0.22, 0.72, 1.4, 0.6, 0.4);
+    ojo.rotation.z = 0.4 * lado;
+    cabeza.add(ojo);
+  }
+  const rejilla = pieza(new THREE.BoxGeometry(0.36, 0.12, 0.05), matRobot.pantalla, 0, -0.45, 0.64, 1, 1, 1, true);
+  rejilla.rotation.x = -0.45;
+  cabeza.add(rejilla);
+  // Orejas: una redonda de hiena y una puntuda de zorro
+  const orejaHiena = esfera(0.26, arena, -0.66, 0.82, -0.1, 1, 1, 0.45, true);
+  orejaHiena.rotation.z = 0.45;
+  orejaHiena.add(esfera(0.17, cafe, 0, -0.02, 0.3, 1, 1, 0.3));
+  cabeza.add(orejaHiena);
+  const orejaZorro = new THREE.Group();
+  orejaZorro.position.set(0.66, 0.9, -0.1);
+  orejaZorro.rotation.set(0, 0, -0.45);
+  const formaOreja = orejaPlana(0.42, 0.62, 0.1, 0.07);
+  const fuera = new THREE.Mesh(formaOreja, naranja);
+  const bordeOreja = new THREE.Mesh(formaOreja, mat.bordePlano);
+  bordeOreja.scale.setScalar(1.1);
+  fuera.add(bordeOreja);
+  orejaZorro.add(fuera);
+  orejaZorro.add(pieza(orejaPlana(0.22, 0.36, 0.05, 0.02), cafe, 0, -0.05, 0.08));
+  cabeza.add(orejaZorro);
+  // Los dos villanos adentro, grandes para que se les vea la cara
+  const hiena = crearHiena();
+  hiena.raiz.scale.setScalar(0.34);
+  hiena.raiz.position.set(-0.3, 0.03, 0.05);
+  hiena.raiz.rotation.y = 0.2;
+  cabeza.add(hiena.raiz);
+  const zorro = crearZorro();
+  zorro.raiz.scale.setScalar(0.34);
+  zorro.raiz.position.set(0.3, 0.03, 0.05);
+  zorro.raiz.rotation.y = -0.2;
+  cabeza.add(zorro.raiz);
+  const vidrio = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.22, depthWrite: false }));
+  vidrio.scale.set(1.1, 1.2, 1);
+  cabeza.add(vidrio);
+
+  raiz.scale.setScalar(2.0);
+  return { raiz, cuerpo, cabeza, piernas, brazoIzq, brazoDer, luces, cola, hiena, zorro, fase: 0 };
+}
+
+export function animarMaquina(m, dt, tiempo) {
+  const f = tiempo * 5;
+  m.cuerpo.position.y = Math.abs(Math.sin(f)) * 0.06;
+  m.piernas[0].rotation.x = Math.sin(f) * 0.4;
+  m.piernas[1].rotation.x = -Math.sin(f) * 0.4;
+  m.brazoIzq.rotation.x = Math.sin(f) * 0.25;
+  m.brazoDer.rotation.x = -Math.sin(f) * 0.25;
+  m.luces.forEach((luz, i) => { luz.visible = Math.floor(tiempo * 4 + i) % 3 !== 0; });
+  m.cola.rotation.y = Math.sin(tiempo * 6) * 0.4;
+  m.cabeza.rotation.z = Math.sin(f * 0.5) * 0.05;
+  animarPersonaje(m.hiena, false, dt, tiempo);
+  animarPersonaje(m.zorro, false, dt, tiempo);
+  m.hiena.chispa.scale.setScalar(0.7 + Math.random() * 0.6);
+}
+
 // ===== Animación de cualquier protagonista =====
 // "caminando" dice si se está moviendo; el resto de su estado vive en el propio personaje
 export function animarPersonaje(p, caminando, dt, tiempo) {

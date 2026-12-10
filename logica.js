@@ -102,8 +102,11 @@ const ENEMIGOS = {
   escorpion: { radio: 0.5, dano: 6, galletas: 2, vida: 1.6, rapidez: 0.9, dispara: true },  // escupe veneno desde lejos
   torreta:   { radio: 0.5, dano: 0, galletas: 2, quieta: true },                            // las pone el Zorro
   robotote:  { radio: 1.0, dano: 15, galletas: 12, jefe: true },                            // mini jefe de la Fábrica
-  zorro:     { radio: 1.2, dano: 20, galletas: 30, jefe: true }                             // el jefe final de la Fábrica
+  zorro:     { radio: 1.2, dano: 20, galletas: 30, jefe: true },                            // el jefe final de la Fábrica
+  // La Guarida: cuando Hienerisa y Zorrevolo caen, se fusionan en una máquina gigante
+  maquina:   { radio: 1.8, dano: 25, galletas: 50, jefe: true }
 };
+const FINALES = ["hiena", "zorro", "maquina"]; // los jefes finales
 const PRIMER_JEFE = 120;   // segundos hasta que llega la primera Ratota
 const CADA_JEFE = 120;     // y luego cada cuánto vuelve
 
@@ -118,6 +121,11 @@ export const LASER = { aviso: 1.0, dura: 0.35, largo: 22, ancho: 0.6, dano: 15 }
 export const EMBESTIDA = { aviso: 0.8, rapidez: 17, dura: 0.9, dano: 20 };
 const BALA = { rapidez: 8, dano: 6 };   // disparos de torretas y escorpiones
 
+// ===== La Guarida: Hienerisa y Zorrevolo juntos, y luego su máquina =====
+const VIDA_DUO = 1300;      // la vida de cada uno cuando llegan juntos
+const VIDA_MAQUINA = 2500;
+const DANO_LAVA = 10;       // por segundo, si uno se para en la lava
+
 // ===== El mapa: la basura que estorba =====
 // Un número "al azar" que siempre da lo mismo, para que el mapa sea igual
 // en todas las partidas (y para todos los jugadores en multijugador)
@@ -128,10 +136,12 @@ function azar() {
 }
 
 // Tamaño de cada tipo de obstáculo para los choques
-const RADIO_OBSTACULO = { llanta: 0.8, bolsa: 0.65, caja: 0.7, lata: 0.35, barril: 0.6, cajon: 0.8, tubo: 0.5 };
+const RADIO_OBSTACULO = { llanta: 0.8, bolsa: 0.65, caja: 0.7, lata: 0.35, barril: 0.6, cajon: 0.8, tubo: 0.5,
+                          roca: 0.8, consola: 0.7 };
 const TIPOS = {
   basurero: ["llanta", "bolsa", "caja", "lata", "lata"],
-  fabrica: ["barril", "barril", "cajon", "tubo"]
+  fabrica: ["barril", "barril", "cajon", "tubo"],
+  guarida: ["roca", "roca", "consola", "barril"]
 };
 
 function generarObstaculos(mundo) {
@@ -172,18 +182,68 @@ function generarBandas() {
   return lista;
 }
 
-// Cada mundo tiene sus obstáculos y sus bandas (iguales en todas las partidas)
+// Charcos de lava de la Guarida: queman si uno se para encima
+function generarLavas() {
+  const lista = [];
+  for (let i = 0; i < 30; i++) {
+    const angulo = azar() * Math.PI * 2;
+    const distancia = 9 + azar() * 76;
+    lista.push({ x: Math.cos(angulo) * distancia, z: Math.sin(angulo) * distancia, radio: 1.5 + azar() * 2 });
+  }
+  return lista;
+}
+
+// Cada mundo tiene sus obstáculos, bandas y lava (iguales en todas las partidas)
 export const MUNDOS = {
-  basurero: { nombre: "El Basurero", obstaculos: generarObstaculos("basurero"), bandas: [] },
-  fabrica:  { nombre: "La Fábrica",  obstaculos: generarObstaculos("fabrica"),  bandas: generarBandas() }
+  basurero: { nombre: "El Basurero", obstaculos: generarObstaculos("basurero"), bandas: [], lavas: [] },
+  fabrica:  { nombre: "La Fábrica",  obstaculos: generarObstaculos("fabrica"),  bandas: generarBandas(), lavas: [] },
+  guarida:  { nombre: "La Guarida",  obstaculos: generarObstaculos("guarida"),  bandas: [], lavas: generarLavas() }
 };
 export const OBSTACULOS = MUNDOS.basurero.obstaculos;
-let obstaculos = MUNDOS.basurero.obstaculos; // los del mundo de la partida actual
+
+// Cuadrícula: el mapa se parte en cuadritos de 4x4 y cada cuadrito sabe qué obstáculos tiene.
+// Así cada enemigo solo revisa los obstáculos de su cuadrito y los de al lado, no los 160.
+const CELDA = 4;
+function numeroCelda(cx, cz) {
+  return (cx + 100) * 1000 + (cz + 100);
+}
+function armarCuadricula(lista) {
+  const cuadricula = new Map();
+  for (const o of lista) {
+    const n = numeroCelda(Math.floor(o.x / CELDA), Math.floor(o.z / CELDA));
+    if (!cuadricula.has(n)) cuadricula.set(n, []);
+    cuadricula.get(n).push(o);
+  }
+  return cuadricula;
+}
+for (const mundo of Object.values(MUNDOS)) mundo.cuadricula = armarCuadricula(mundo.obstaculos);
+let cuadricula = MUNDOS.basurero.cuadricula; // la del mundo de la partida actual
+
+// Llama "revisar" con cada obstáculo que esté cerca del punto (x, z)
+function obstaculosCerca(x, z, revisar) {
+  const cx = Math.floor(x / CELDA);
+  const cz = Math.floor(z / CELDA);
+  for (let i = -1; i <= 1; i++) {
+    for (let k = -1; k <= 1; k++) {
+      const lista = cuadricula.get(numeroCelda(cx + i, cz + k));
+      if (lista) for (const o of lista) revisar(o);
+    }
+  }
+}
+
+// ¿Algo de este radio está chocando con un obstáculo?
+function chocaConObstaculo(cosa, radio) {
+  let choca = false;
+  obstaculosCerca(cosa.x, cosa.z, (o) => {
+    if (distancia(cosa, o) < o.radio + radio) choca = true;
+  });
+  return choca;
+}
 
 // Si un círculo (jugador o rata) se metió en un obstáculo, lo saca por el borde.
 // Así uno "resbala" alrededor de la basura en vez de atravesarla.
 function sacarDeObstaculos(cosa, radio) {
-  for (const o of obstaculos) {
+  obstaculosCerca(cosa.x, cosa.z, (o) => {
     const dx = cosa.x - o.x;
     const dz = cosa.z - o.z;
     const distancia = Math.sqrt(dx * dx + dz * dz) || 0.01;
@@ -192,7 +252,7 @@ function sacarDeObstaculos(cosa, radio) {
       cosa.x = o.x + (dx / distancia) * minimo;
       cosa.z = o.z + (dz / distancia) * minimo;
     }
-  }
+  });
 }
 
 // Si algo está encima de una banda, la banda lo lleva
@@ -217,16 +277,16 @@ function distancia(a, b) {
 // ===== Crear y avanzar la partida =====
 export function crearPartida(idPersonaje, mundo = "basurero") {
   const datos = PERSONAJES[idPersonaje];
-  obstaculos = MUNDOS[mundo].obstaculos;
+  cuadricula = MUNDOS[mundo].cuadricula;
   return {
-    mundo: mundo,          // "basurero" o "fabrica"
+    mundo: mundo,          // "basurero", "fabrica" o "guarida"
     tiempo: 0,             // segundos sobrevividos
     terminada: false,
     proximaRata: 1.5,      // en cuántos segundos aparece la siguiente rata
     siguienteId: 1,        // cada cosa (rata, galleta, proyectil) tiene un número único
     ratasVencidas: 0,
     proximoJefe: PRIMER_JEFE,
-    jefeFinalLlego: false, // la Hiena o el Zorro, según el mundo
+    jefeFinalLlego: false, // Hienerisa, Zorrevolo o los dos, según el mundo
     ganada: false,         // true si venció a la Hiena
     nivelesPendientes: 0,  // niveles subidos que aún no han escogido tarjeta
     opciones: null,        // las 3 tarjetas en pantalla (mientras tanto, el juego se pausa)
@@ -329,6 +389,15 @@ function moverJugador(partida, entrada, dt) {
 
   j.golpeado = Math.max(0, j.golpeado - dt);
 
+  // La lava de la Guarida quema
+  j.quemandose = false;
+  for (const l of MUNDOS[partida.mundo].lavas) {
+    if (distancia(j, l) < l.radio && !intocable(j)) {
+      j.vida -= DANO_LAVA * dt;
+      j.quemandose = true;
+    }
+  }
+
   // Todos se curan solitos poquito a poco (más con la tarjeta Regeneración)
   const cura = REGENERACION + (j.mejoras.regenera || 0);
   j.vida = Math.min(j.vidaMax, j.vida + cura * dt);
@@ -370,6 +439,15 @@ function crearEnemigo(partida, tipo, x, z, vida, velocidad) {
 // En la Fábrica: robots, luego serpientes y escorpiones.
 function escogerTipo(t, mundo) {
   const r = Math.random();
+  if (mundo === "guarida") {
+    // Un poquito de todo desde el principio
+    if (r < 0.12) return "cuervo";
+    if (r < 0.27) return "serpiente";
+    if (r < 0.4) return "sapo";
+    if (t > 40 && r < 0.5) return "escorpion";
+    if (r < 0.72) return "robot";
+    return "rata";
+  }
   if (mundo === "fabrica") {
     if (t > 75 && r < 0.2) return "escorpion";
     if (t > 45 && r < 0.45) return "serpiente";
@@ -380,32 +458,43 @@ function escogerTipo(t, mundo) {
   return "rata";
 }
 
+// Ponen a Hienerisa o a Zorrevolo a 16 pasos del jugador, en la dirección "angulo"
+function llegaHiena(partida, angulo, vida) {
+  const j = partida.jugador;
+  const hiena = crearEnemigo(partida, "hiena", j.x + Math.cos(angulo) * 16, j.z + Math.sin(angulo) * 16, vida, 2.3);
+  hiena.recargaBomba = 2;     // segundos para la próxima tanda de bombas
+  hiena.recargaRobots = 5;    // segundos para la próxima tanda de robots
+  hiena.furiosa = false;
+  hiena.riendo = 0;           // para dibujar que se está riendo
+  partida.enemigos.push(hiena);
+}
+function llegaZorro(partida, angulo, vida) {
+  const j = partida.jugador;
+  const zorro = crearEnemigo(partida, "zorro", j.x + Math.cos(angulo) * 16, j.z + Math.sin(angulo) * 16, vida, 2.6);
+  zorro.furiosa = false;
+  zorro.recargaLaser = 3;     // segundos para la próxima tanda de láseres
+  zorro.recargaEmbestida = 6; // y para la próxima embestida
+  zorro.recargaTorretas = 9;  // y para poner torretas
+  zorro.embiste = 0;          // > 0 mientras avisa o embiste
+  partida.enemigos.push(zorro);
+}
+
 function aparecerRatas(partida, dt) {
-  // ¡Llega el jefe final del mundo! (a los 5:00)
-  if (!partida.jefeFinalLlego && partida.tiempo >= LLEGA_HIENA && partida.mundo === "fabrica") {
-    partida.jefeFinalLlego = true;
-    const angulo = Math.random() * Math.PI * 2;
-    const zorro = crearEnemigo(partida, "zorro",
-      partida.jugador.x + Math.cos(angulo) * 16, partida.jugador.z + Math.sin(angulo) * 16, VIDA_ZORRO, 2.6);
-    zorro.furiosa = false;
-    zorro.recargaLaser = 3;     // segundos para la próxima tanda de láseres
-    zorro.recargaEmbestida = 6; // y para la próxima embestida
-    zorro.recargaTorretas = 9;  // y para poner torretas
-    zorro.embiste = 0;          // > 0 mientras avisa o embiste
-    partida.enemigos.push(zorro);
-    partida.eventos.push({ tipo: "zorro" });
-  }
+  // ¡Llega el jefe final del mundo! (a los 5:00). En la Guarida llegan los dos, cada uno por un lado.
   if (!partida.jefeFinalLlego && partida.tiempo >= LLEGA_HIENA) {
     partida.jefeFinalLlego = true;
     const angulo = Math.random() * Math.PI * 2;
-    const hiena = crearEnemigo(partida, "hiena",
-      partida.jugador.x + Math.cos(angulo) * 16, partida.jugador.z + Math.sin(angulo) * 16, VIDA_HIENA, 2.3);
-    hiena.recargaBomba = 2;     // segundos para la próxima tanda de bombas
-    hiena.recargaRobots = 5;    // segundos para la próxima tanda de robots
-    hiena.furiosa = false;
-    hiena.riendo = 0;           // para dibujar que se está riendo
-    partida.enemigos.push(hiena);
-    partida.eventos.push({ tipo: "hiena" });
+    if (partida.mundo === "basurero") {
+      llegaHiena(partida, angulo, VIDA_HIENA);
+      partida.eventos.push({ tipo: "hiena" });
+    } else if (partida.mundo === "fabrica") {
+      llegaZorro(partida, angulo, VIDA_ZORRO);
+      partida.eventos.push({ tipo: "zorro" });
+    } else {
+      llegaHiena(partida, angulo, VIDA_DUO);
+      llegaZorro(partida, angulo + Math.PI, VIDA_DUO);
+      partida.eventos.push({ tipo: "duo" });
+    }
   }
 
   // ¡Llega la Ratota!
@@ -413,7 +502,9 @@ function aparecerRatas(partida, dt) {
     partida.proximoJefe += CADA_JEFE;
     const angulo = Math.random() * Math.PI * 2;
     const vida = 350 + partida.tiempo * 2;
-    const tipo = partida.mundo === "fabrica" ? "robotote" : "ratota";
+    // En la Guarida se turnan la Ratota y el Robotote
+    const turno = Math.round(partida.tiempo / CADA_JEFE) % 2 === 0;
+    const tipo = partida.mundo === "fabrica" || (partida.mundo === "guarida" && turno) ? "robotote" : "ratota";
     partida.enemigos.push(crearEnemigo(partida, tipo,
       partida.jugador.x + Math.cos(angulo) * 16, partida.jugador.z + Math.sin(angulo) * 16, vida, 2.1));
     partida.eventos.push({ tipo: "jefe", quien: tipo });
@@ -427,7 +518,7 @@ function aparecerRatas(partida, dt) {
   const t = partida.tiempo;
   partida.proximaRata = Math.max(0.35, 2.5 - t * 0.012);
   // Mientras la Hiena está en el mapa salen menos, para poder concentrarse en esquivar
-  if (partida.enemigos.some((e) => e.tipo === "hiena" || e.tipo === "zorro")) partida.proximaRata *= 1.8;
+  if (partida.enemigos.some((e) => FINALES.includes(e.tipo))) partida.proximaRata *= 1.8;
   const cuantas = t > 240 ? 3 : t > 120 ? 2 : 1;
 
   for (let i = 0; i < cuantas; i++) {
@@ -436,7 +527,8 @@ function aparecerRatas(partida, dt) {
     const lejos = 18 + Math.random() * 4;
     // Al principio son débiles y más lentas que cualquier animalito; con el tiempo se ponen bravas
     // Después de los 3 minutos se ponen bravas de verdad: más resistentes y casi tan rápidas como uno
-    const vida = 15 + t * 0.12 + Math.max(0, t - 180) * 0.2;
+    let vida = 15 + t * 0.12 + Math.max(0, t - 180) * 0.2;
+    if (partida.mundo === "guarida") vida *= 1.3; // en la Guarida están los más duros
     const velocidad = 1.8 + Math.min(t * 0.006, 1.2) + Math.min(Math.max(0, t - 180) * 0.008, 1.6) + Math.random() * 0.3;
     const tipo = escogerTipo(t, partida.mundo);
     const datos = ENEMIGOS[tipo];
@@ -555,11 +647,27 @@ function danar(partida, e, cantidad) {
   e.golpeada = 0.15;
   if (e.vida <= 0) {
     partida.ratasVencidas++;
-    if (e.tipo === "hiena" || e.tipo === "zorro") {
+    if (e.tipo === "maquina" || ((e.tipo === "hiena" || e.tipo === "zorro") && partida.mundo !== "guarida")) {
       // ¡Ganó el mundo!
       partida.ganada = true;
       partida.terminada = true;
       partida.eventos.push({ tipo: "victoria" });
+    } else if (e.tipo === "hiena" || e.tipo === "zorro") {
+      // En la Guarida: si cae uno, el otro se enfurece; si caen los dos, se fusionan
+      const companero = partida.enemigos.find((o) => (o.tipo === "hiena" || o.tipo === "zorro") && o !== e && o.vida > 0);
+      if (companero) {
+        companero.furiosa = true;
+        partida.eventos.push({ tipo: "furia", quien: companero.tipo });
+      } else {
+        const maquina = crearEnemigo(partida, "maquina", e.x, e.z, VIDA_MAQUINA, 1.8);
+        maquina.furiosa = false;
+        maquina.recargaBomba = 3;
+        maquina.recargaRobots = 6;
+        maquina.recargaLaser = 4;
+        maquina.riendo = 0;
+        partida.enemigos.push(maquina);
+        partida.eventos.push({ tipo: "fusion", x: e.x, z: e.z });
+      }
     }
     partida.eventos.push({ tipo: "vencida", x: e.x, z: e.z, jefe: e.jefe, enemigo: e.tipo });
     // Suelta galletas (la Ratota suelta un montón alrededor)
@@ -752,11 +860,7 @@ function moverProyectiles(partida, dt) {
     p.vida -= dt;
 
     // La basura del mapa también detiene los proyectiles
-    if (p.tipo !== "dorado") { // el dorado pasa por encima de la basura
-      for (const o of obstaculos) {
-        if (distancia(p, o) < o.radio + RADIO_PROYECTIL) p.vida = 0;
-      }
-    }
+    if (p.tipo !== "dorado" && chocaConObstaculo(p, RADIO_PROYECTIL)) p.vida = 0; // el dorado pasa por encima
 
     for (const e of partida.enemigos) {
       if (p.vida <= 0) break;
@@ -788,14 +892,15 @@ function moverProyectiles(partida, dt) {
 
 // ===== Ataques de la Hiena =====
 function atacarHiena(partida, dt) {
-  const h = partida.enemigos.find((e) => e.tipo === "hiena" && e.vida > 0);
+  // La máquina de la Guarida también lanza bombas y saca robots
+  const h = partida.enemigos.find((e) => (e.tipo === "hiena" || e.tipo === "maquina") && e.vida > 0);
   if (!h) return;
   const j = partida.jugador;
 
   // Con la mitad de la vida se enfurece
   if (!h.furiosa && h.vida < h.vidaMax / 2) {
     h.furiosa = true;
-    partida.eventos.push({ tipo: "furia" });
+    partida.eventos.push({ tipo: "furia", quien: h.tipo });
   }
 
   // Bombas: caen cerca del jugador
@@ -846,7 +951,7 @@ function moverBombas(partida, dt) {
       partida.eventos.push({ tipo: "explosion", x: b.x, z: b.z, radio: BOMBA.radio });
       // Canecudo: la bomba que cae sobre la cúpula rebota y le pega a la Hiena
       if (j.cupula > 0 && distancia(j, b) < RADIO_CUPULA + 0.5) {
-        const h = partida.enemigos.find((e) => e.tipo === "hiena" && e.vida > 0);
+        const h = partida.enemigos.find((e) => (e.tipo === "hiena" || e.tipo === "maquina") && e.vida > 0);
         if (h) {
           danar(partida, h, 40);
           partida.eventos.push({ tipo: "explosion", x: h.x, z: h.z, radio: 1.5 });
@@ -860,7 +965,7 @@ function moverBombas(partida, dt) {
       }
       // ¡Las bombas también les hacen daño a las ratas que estén cerca!
       for (const e of partida.enemigos) {
-        if (e.tipo !== "hiena" && distancia(e, b) < BOMBA.radio + e.radio) danar(partida, e, 40);
+        if (!FINALES.includes(e.tipo) && distancia(e, b) < BOMBA.radio + e.radio) danar(partida, e, 40);
       }
     }
   }
@@ -873,13 +978,15 @@ function moverBombas(partida, dt) {
 
 // ===== Ataques del Zorro Mecánico =====
 function atacarZorro(partida, dt) {
-  const z = partida.enemigos.find((e) => e.tipo === "zorro" && e.vida > 0);
+  // La máquina de la Guarida también dispara láseres (pero no embiste ni pone torretas)
+  const z = partida.enemigos.find((e) => (e.tipo === "zorro" || e.tipo === "maquina") && e.vida > 0);
   if (!z) return;
   const j = partida.jugador;
+  const esMaquina = z.tipo === "maquina";
 
   if (!z.furiosa && z.vida < z.vidaMax / 2) {
     z.furiosa = true;
-    partida.eventos.push({ tipo: "furia", quien: "zorro" });
+    partida.eventos.push({ tipo: "furia", quien: z.tipo });
   }
   if (z.embiste > 0) return; // mientras embiste no hace nada más
 
@@ -896,6 +1003,7 @@ function atacarZorro(partida, dt) {
     }
     partida.eventos.push({ tipo: "laserAviso" });
   }
+  if (esMaquina) return;
 
   // Embestida: avisa con una línea en el piso y sale corriendo en línea recta
   z.recargaEmbestida -= dt;
@@ -954,9 +1062,7 @@ function moverBalas(partida, dt) {
     b.x += b.vx * dt;
     b.z += b.vz * dt;
     b.vida -= dt;
-    for (const o of obstaculos) {
-      if (distancia(b, o) < o.radio + 0.15) b.vida = 0;
-    }
+    if (chocaConObstaculo(b, 0.15)) b.vida = 0;
     // La cúpula del mapache las devuelve
     if (j.cupula > 0 && distancia(j, b) < RADIO_CUPULA) {
       b.vx = -b.vx;

@@ -386,7 +386,9 @@ export function actualizarEfectos(dt) {
   activos = activos.filter((a) => a.vida > 0);
 }
 
+const MAX_EFECTOS = 60; // si hay demasiados al tiempo, se quitan los más viejos para que no se atasque
 function agregar(objeto, material, total, opacidad, actualizar) {
+  if (activos.length >= MAX_EFECTOS) escena.remove(activos.shift().objeto);
   escena.add(objeto);
   activos.push({ objeto, material, vida: total, total, opacidad, actualizar });
 }
@@ -469,6 +471,10 @@ export function mostrarEvento(ev) {
       dino: () => chispas(ev.x + Math.sin(ev.angulo) * 0.8, 1.2, ev.z + Math.cos(ev.angulo) * 0.8, 0xcfcfcf, 10, 2, 1.5, 0.5)
     }[ev.personaje];
     if (efecto) efecto();
+  } else if (ev.tipo === "fusion") {
+    chispas(ev.x, 1.5, ev.z, 0xffd54f, 16, 3, 5, 0.8);
+    chispas(ev.x, 1.5, ev.z, 0xc9d1d9, 12, 3.5, 4, 0.9);
+    anilloQueCrece(ev.x, ev.z, 0xffb347, 7, 0.6);
   } else if (ev.tipo === "torretas") {
     chispas(ev.x, 0.8, ev.z, 0xf08a3c, 12, 1.5, 7, 0.5);
   } else if (ev.tipo === "robots") {

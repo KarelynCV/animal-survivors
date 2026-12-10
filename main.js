@@ -3,7 +3,7 @@
 // que avance la partida. La lógica decide; este archivo solo muestra lo que pasa.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { crearPersonaje, crearRata, crearSapo, crearCuervo, crearHiena, crearRobot, animarPersonaje, animarRata, animarSapo, animarCuervo, animarHiena, animarRobot, toon, pieza, esfera, figura, contorno } from "./personajes.js";
-import { crearZorro, animarZorro, crearSerpiente, animarSerpiente, crearEscorpion, animarEscorpion, crearTorreta, animarTorreta, crearRobotote } from "./personajes.js";
+import { crearMaquina, animarMaquina, crearZorro, animarZorro, crearSerpiente, animarSerpiente, crearEscorpion, animarEscorpion, crearTorreta, animarTorreta, crearRobotote } from "./personajes.js";
 import { PERSONAJES, PODERES, OBJETOS_PARA_PODER, RADIO_CUPULA, MUNDOS, LASER, EMBESTIDA, BOMBA_RADIO, crearPartida, actualizar, galletasParaSubir, ataqueDe, elegirMejora } from "./logica.js";
 import { iniciarSonido, sonar, empezarMusica, pararMusica, alternarSilencio, estaSilenciado } from "./sonido.js";
 import { crearGalleta, crearComida, crearBomba, crearProyectil, crearBambuOrbita, crearAura, crearObjetoPoder, crearCohete, crearCupula, crearOla, crearEstrellas, crearMarca, crearBala, crearLaser, crearAvisoEmbestida, iniciarEfectos, mostrarEvento, actualizarEfectos, limpiarEfectos } from "./efectos.js";
@@ -38,15 +38,15 @@ const piso = new THREE.Mesh(figura(THREE.CircleGeometry, 100, 64), matPiso);
 piso.rotation.x = -Math.PI / 2;
 piso.receiveShadow = true;
 escena.add(piso);
-const mapas = { basurero: new THREE.Group(), fabrica: new THREE.Group() };
-escena.add(mapas.basurero, mapas.fabrica);
+const mapas = { basurero: new THREE.Group(), fabrica: new THREE.Group(), guarida: new THREE.Group() };
+escena.add(mapas.basurero, mapas.fabrica, mapas.guarida);
 const COLORES_MUNDO = {
   basurero: { piso: 0xc9b48a, cielo: 0xf4e6c8 },
-  fabrica:  { piso: 0xa9b0b8, cielo: 0xdfe5ea }
+  fabrica:  { piso: 0xa9b0b8, cielo: 0xdfe5ea },
+  guarida:  { piso: 0x5a4646, cielo: 0x6b3a33 }
 };
 function ponerMundo(mundo) {
-  mapas.basurero.visible = mundo === "basurero";
-  mapas.fabrica.visible = mundo === "fabrica";
+  for (const nombre in mapas) mapas[nombre].visible = nombre === mundo;
   matPiso.color.setHex(COLORES_MUNDO[mundo].piso);
   escena.background.setHex(COLORES_MUNDO[mundo].cielo);
   escena.fog.color.setHex(COLORES_MUNDO[mundo].cielo);
@@ -205,6 +205,56 @@ for (const b of MUNDOS.fabrica.bandas) {
   bandasDibujadas.push(textura);
 }
 
+// ===== La Guarida (dentro de un volcán) =====
+const matGuarida = {
+  grieta: toon(0x3e2e2e, true),
+  roca: toon(0x6e5a55, true),
+  consola: toon(0x4a5058, true),
+  pantalla: new THREE.MeshBasicMaterial({ color: 0x5ee7ff }),
+  alarma: new THREE.MeshBasicMaterial({ color: 0xff2a2a }), // parpadea (se cambia el color en cada cuadro)
+  lava: new THREE.MeshBasicMaterial({ color: 0xff6a1a }),
+  bordeLava: new THREE.MeshBasicMaterial({ color: 0xffc23a })
+};
+// Grietas oscuras en el piso
+for (let i = 0; i < 60; i++) {
+  const grieta = new THREE.Mesh(figura(THREE.CircleGeometry, 1 + azar() * 2.5, 7), matGuarida.grieta);
+  grieta.rotation.x = -Math.PI / 2;
+  grieta.position.set((azar() - 0.5) * 180, 0.01, (azar() - 0.5) * 180);
+  grieta.scale.set(1, 0.4 + azar() * 0.6, 1);
+  mapas.guarida.add(grieta);
+}
+function roca(x, z) {
+  const grupo = new THREE.Group();
+  grupo.add(pieza(figura(THREE.DodecahedronGeometry, 0.8, 0), matGuarida.roca, 0, 0.5, 0, 1, 0.8, 1, true));
+  grupo.position.set(x, 0, z);
+  return grupo;
+}
+function consola(x, z) {
+  const grupo = new THREE.Group();
+  grupo.add(pieza(figura(THREE.BoxGeometry, 1.2, 1.0, 0.8), matGuarida.consola, 0, 0.5, 0, 1, 1, 1, true));
+  const pantalla = pieza(figura(THREE.PlaneGeometry, 0.8, 0.4), matGuarida.pantalla, 0, 0.7, 0.41);
+  grupo.add(pantalla);
+  grupo.add(pieza(figura(THREE.CylinderGeometry, 0.05, 0.05, 0.4, 8), matFabrica.marco, 0.4, 1.2, 0));
+  grupo.add(pieza(figura(THREE.SphereGeometry, 0.14, 12, 8), matGuarida.alarma, 0.4, 1.45, 0, 1, 1, 1, true));
+  grupo.position.set(x, 0, z);
+  return grupo;
+}
+const dibujarGuarida = { roca, consola, barril };
+for (const o of MUNDOS.guarida.obstaculos) {
+  const objeto = dibujarGuarida[o.tipo](o.x, o.z, o.variante);
+  objeto.rotation.y = o.giro;
+  mapas.guarida.add(objeto);
+}
+// Charcos de lava: brillan y queman
+for (const l of MUNDOS.guarida.lavas) {
+  const borde = new THREE.Mesh(figura(THREE.CircleGeometry, l.radio + 0.25, 28), matGuarida.bordeLava);
+  const lava = new THREE.Mesh(figura(THREE.CircleGeometry, l.radio, 28), matGuarida.lava);
+  borde.rotation.x = lava.rotation.x = -Math.PI / 2;
+  borde.position.set(l.x, 0.02, l.z);
+  lava.position.set(l.x, 0.03, l.z);
+  mapas.guarida.add(borde, lava);
+}
+
 // Los mapas no se mueven: se calcula su posición una vez y no en cada cuadro
 for (const mapa of Object.values(mapas)) {
   mapa.traverse((cosa) => {
@@ -227,6 +277,15 @@ let mundoElegido = "basurero";
 let partida = null;
 let modeloJugador = null;
 const modelosEnemigos = new Map(); // id del enemigo -> su modelo 3D
+// Modelos de enemigos vencidos que se guardan para volverlos a usar (por tipo),
+// así no se arma un muñequito nuevo cada vez que sale una rata
+const reservaEnemigos = {};
+const reservaGalletas = [];
+function guardarEnReserva(m) {
+  escena.remove(m.raiz);
+  if (!reservaEnemigos[m.tipo]) reservaEnemigos[m.tipo] = [];
+  reservaEnemigos[m.tipo].push(m);
+}
 const modelosGalletas = new Map();
 const modelosComidas = new Map();
 const modelosBombas = new Map();
@@ -254,7 +313,7 @@ let pedirPoder = false; // se pidió el poder con la E o con el botón
 // ===== Récord (se guarda solo en este navegador) =====
 // Cada mundo tiene su propio récord
 function claveRecord() {
-  return mundoElegido === "fabrica" ? "animalSurvivorsRecordFabrica" : "animalSurvivorsRecord";
+  return { basurero: "animalSurvivorsRecord", fabrica: "animalSurvivorsRecordFabrica", guarida: "animalSurvivorsRecordGuarida" }[mundoElegido];
 }
 function leerRecord() {
   try { return Number(localStorage.getItem(claveRecord())) || 0; } catch { return 0; }
@@ -283,7 +342,7 @@ for (const b of $("mundos").children) b.addEventListener("click", () => elegirMu
 function elegirMundo(mundo) {
   mundoElegido = mundo;
   ponerMundo(mundo);
-  $("tituloMundo").textContent = mundo === "fabrica" ? "Mundo 2 · La Fábrica" : "Mundo 1 · El Basurero";
+  $("tituloMundo").textContent = { basurero: "Mundo 1 · El Basurero", fabrica: "Mundo 2 · La Fábrica", guarida: "Mundo 3 · La Guarida" }[mundo];
   for (const b of $("mundos").children) b.classList.toggle("elegida", b.dataset.mundo === mundo);
 }
 
@@ -364,24 +423,27 @@ function terminarPartida() {
   const nuevoRecord = partida.tiempo > record;
   if (nuevoRecord) guardarRecord(partida.tiempo);
   $("finTiempo").textContent = formatoTiempo(partida.tiempo);
-  const enFabrica = partida.mundo === "fabrica";
+  const mundo = partida.mundo;
   if (partida.ganada) {
-    try { localStorage.setItem(enFabrica ? "animalSurvivorsFabrica" : "animalSurvivorsBasurero", "1"); } catch { /* sin almacenamiento */ }
+    const clave = { basurero: "animalSurvivorsBasurero", fabrica: "animalSurvivorsFabrica", guarida: "animalSurvivorsGuarida" }[mundo];
+    try { localStorage.setItem(clave, "1"); } catch { /* sin almacenamiento */ }
   }
-  $("finTitulo").textContent = !partida.ganada ? "¡Te alcanzaron!" : enFabrica ? "¡Venciste al Zorro!" : "¡Venciste a la Hiena!";
+  const victorias = { basurero: "¡Venciste a Hienerisa!", fabrica: "¡Venciste a Zorrevolo!", guarida: "¡Venciste a Hienerisa y Zorrevolo!" };
+  $("finTitulo").textContent = partida.ganada ? victorias[mundo] : "¡Te alcanzaron!";
   $("tarjetaFin").classList.toggle("victoria", partida.ganada);
-  $("finDatos").textContent = `${enFabrica ? "Enemigos vencidos" : "Ratas vencidas"}: ${partida.ratasVencidas} · Nivel ${partida.jugador.nivel}`;
+  $("finDatos").textContent = `Enemigos vencidos: ${partida.ratasVencidas} · Nivel ${partida.jugador.nivel}`;
   $("finRecord").textContent = partida.ganada
-    ? (enFabrica ? "¡Ganaste el Mundo 2: La Fábrica!" : "¡Ganaste el Mundo 1: El Basurero!")
+    ? { basurero: "¡Ganaste el Mundo 1: El Basurero!", fabrica: "¡Ganaste el Mundo 2: La Fábrica!",
+        guarida: "¡Ganaste el Mundo 3: La Guarida! ¡Terminaste Animal Survivors!" }[mundo]
     : nuevoRecord ? "¡Nuevo récord!" : "Récord: " + formatoTiempo(record);
   $("fin").classList.remove("oculto");
   $("btnOtraVez").focus();
 }
 
 function limpiarEnemigos() {
-  for (const m of modelosEnemigos.values()) escena.remove(m.raiz);
+  for (const m of modelosEnemigos.values()) guardarEnReserva(m);
   modelosEnemigos.clear();
-  for (const m of modelosGalletas.values()) escena.remove(m);
+  for (const m of modelosGalletas.values()) { escena.remove(m); reservaGalletas.push(m); }
   modelosGalletas.clear();
   for (const m of modelosComidas.values()) escena.remove(m);
   modelosComidas.clear();
@@ -558,10 +620,18 @@ function dibujarPartida(dt, tiempo) {
     vivos.add(e.id);
     let m = modelosEnemigos.get(e.id);
     if (!m) {
-      const crear = { sapo: crearSapo, cuervo: crearCuervo, hiena: crearHiena, robot: crearRobot, zorro: crearZorro,
+      // ¿Hay uno guardado de este tipo? Si no, se arma uno nuevo
+      const guardados = reservaEnemigos[e.tipo];
+      m = guardados && guardados.length > 0 ? guardados.pop() : null;
+    }
+    if (!m) {
+      const crear = { sapo: crearSapo, cuervo: crearCuervo, hiena: crearHiena, robot: crearRobot, zorro: crearZorro, maquina: crearMaquina,
                       serpiente: crearSerpiente, escorpion: crearEscorpion, torreta: crearTorreta, robotote: crearRobotote }[e.tipo];
       m = crear ? crear() : crearRata(e.jefe);
+      m.tipo = e.tipo;
       if (!e.jefe) sinSombra(m.raiz); // solo los jefes hacen sombra: son muchos enemigos
+    }
+    if (!modelosEnemigos.has(e.id)) {
       modelosEnemigos.set(e.id, m);
       escena.add(m.raiz);
     }
@@ -572,12 +642,13 @@ function dibujarPartida(dt, tiempo) {
     else if (e.tipo === "hiena") animarHiena(m, dt, tiempo, e.riendo);
     else if (e.tipo === "robot" || e.tipo === "robotote") animarRobot(m, tiempo);
     else if (e.tipo === "zorro") animarZorro(m, dt, tiempo);
+    else if (e.tipo === "maquina") animarMaquina(m, dt, tiempo);
     else if (e.tipo === "serpiente") animarSerpiente(m, tiempo);
     else if (e.tipo === "escorpion") animarEscorpion(m, tiempo);
     else if (e.tipo === "torreta") animarTorreta(m, tiempo);
     else animarRata(m, tiempo);
     // Se aplasta cuando la golpean
-    const grande = e.tipo === "hiena" || e.tipo === "zorro";
+    const grande = e.tipo === "hiena" || e.tipo === "zorro" || e.tipo === "maquina";
     if (e.golpeada > 0 && !grande) m.cuerpo.scale.set(1.25, 0.7, 1.25);
     else if (e.tipo !== "sapo" && !grande) m.cuerpo.scale.set(1, 1, 1);
     // Estrellitas sobre los aturdidos por el cascabel
@@ -594,13 +665,13 @@ function dibujarPartida(dt, tiempo) {
   // Quitar los que ya no están
   for (const [id, m] of modelosEnemigos) {
     if (!vivos.has(id)) {
-      escena.remove(m.raiz);
+      guardarEnReserva(m);
       modelosEnemigos.delete(id);
     }
   }
 
   // Galletas: flotan y giran; las regadas parpadean antes de desaparecer
-  sincronizar(partida.galletas, modelosGalletas, () => crearGalleta(), (g, m) => {
+  sincronizar(partida.galletas, modelosGalletas, () => reservaGalletas.pop() || crearGalleta(), (g, m) => {
     m.position.set(g.x, 0.35 + Math.sin(tiempo * 4 + g.id) * 0.08, g.z);
     m.rotation.y = tiempo * 2 + g.id;
     m.visible = !(g.regada && g.edad > 4) || Math.floor(tiempo * 10) % 2 === 0;
@@ -678,6 +749,15 @@ function dibujarPartida(dt, tiempo) {
     avisoEmbestida.rotation.y = Math.atan2(zorro.embisteX, zorro.embisteZ);
   }
 
+  // La lava y las alarmas de la Guarida brillan
+  if (partida.mundo === "guarida") {
+    const brillo = 0.5 + Math.sin(tiempo * 3) * 0.5;
+    matGuarida.lava.color.setRGB(1, 0.35 + brillo * 0.2, 0.08);
+    matGuarida.alarma.color.setHex(Math.floor(tiempo * 2) % 2 === 0 ? 0xff2a2a : 0x5a1010);
+  }
+  // Si se está quemando en la lava, se pone rojito
+  if (j.quemandose && Math.floor(tiempo * 10) % 2 === 0) raiz.visible = false;
+
   // Las flechas de las bandas se mueven
   if (partida.mundo === "fabrica") for (const t of bandasDibujadas) t.offset.y -= dt * 3 / 2.4;
 
@@ -715,12 +795,20 @@ function dibujarPartida(dt, tiempo) {
   if (aura) aura.position.set(j.x, 0.03, j.z);
 
   // Barra de vida de la Ratota cuando está en el mapa
-  const jefe = partida.enemigos.find((e) => e.tipo === "hiena" || e.tipo === "zorro") || partida.enemigos.find((e) => e.jefe);
+  // Si están Hienerisa y Zorrevolo juntos, la barra muestra la vida de los dos sumada
+  const finales = partida.enemigos.filter((e) => e.tipo === "hiena" || e.tipo === "zorro" || e.tipo === "maquina");
+  const jefe = finales[0] || partida.enemigos.find((e) => e.jefe);
   $("cartelJefe").classList.toggle("oculto", !jefe);
-  if (jefe) {
-    const nombre = { hiena: "La Hiena", zorro: "El Zorro Mecánico", ratota: "La Ratota", robotote: "El Robotote" }[jefe.tipo];
-    const final = jefe.tipo === "hiena" || jefe.tipo === "zorro";
-    const sufijo = jefe.tipo === "hiena" ? " (¡furiosa!)" : " (¡furioso!)";
+  if (finales.length === 2) {
+    const vida = finales[0].vida + finales[1].vida;
+    const vidaMax = finales[0].vidaMax + finales[1].vidaMax;
+    $("nombreJefe").textContent = "Hienerisa y Zorrevolo";
+    $("barraJefe").style.width = (vida / vidaMax) * 100 + "%";
+    $("barraJefe").style.background = "#e5533d";
+  } else if (jefe) {
+    const nombre = { hiena: "Hienerisa", zorro: "Zorrevolo", maquina: "La Máquina Fusión", ratota: "La Ratota", robotote: "El Robotote" }[jefe.tipo];
+    const final = finales.length > 0;
+    const sufijo = jefe.tipo === "zorro" ? " (¡furioso!)" : " (¡furiosa!)";
     $("nombreJefe").textContent = jefe.furiosa ? nombre + sufijo : nombre;
     $("barraJefe").style.width = (jefe.vida / jefe.vidaMax) * 100 + "%";
     $("barraJefe").style.background = final ? "#e5533d" : "#b04ad9";
@@ -731,30 +819,48 @@ function dibujarPartida(dt, tiempo) {
     mostrarEvento(ev);
     sonar(ev);
     if (ev.tipo === "jefe") avisar(ev.quien === "robotote" ? "¡Llegó el Robotote!" : "¡Llegó la Ratota!");
-    if (ev.tipo === "hiena") avisar("¡Llegó la Hiena!");
-    if (ev.tipo === "zorro") avisar("¡Llegó el Zorro Mecánico!");
-    if (ev.tipo === "furia") avisar(ev.quien === "zorro" ? "¡El Zorro se enfureció!" : "¡La Hiena se enfureció!");
+    if (ev.tipo === "hiena") avisar("¡Llegó Hienerisa!");
+    if (ev.tipo === "zorro") avisar("¡Llegó Zorrevolo!");
+    if (ev.tipo === "duo") avisar("¡Llegaron Hienerisa y Zorrevolo!");
+    if (ev.tipo === "fusion") avisar("¡Se fusionaron!");
+    if (ev.tipo === "furia") {
+      avisar({ hiena: "¡Hienerisa se enfureció!", zorro: "¡Zorrevolo se enfureció!", maquina: "¡La Máquina se enfureció!" }[ev.quien]);
+    }
     if (ev.tipo === "poderListo") avisar("¡Poder listo! Presiona E");
     if (ev.tipo === "poder") avisar("¡" + ev.nombre + "!");
   }
   partida.eventos = []; // ya se mostraron; así no se repiten
   actualizarEfectos(dt);
 
-  // Información en pantalla
-  const porcentaje = (j.vida / j.vidaMax) * 100;
-  $("barraVida").style.width = porcentaje + "%";
-  $("barraVida").style.background = porcentaje > 50 ? "#5cc26b" : porcentaje > 25 ? "#f5b83d" : "#e5533d";
-  $("textoVida").textContent = Math.ceil(j.vida) + " / " + j.vidaMax;
-  $("tiempo").textContent = formatoTiempo(partida.tiempo);
-  $("hudNivel").textContent = "Nivel " + j.nivel;
-  $("barraNivel").style.width = (j.experiencia / galletasParaSubir(j.nivel)) * 100 + "%";
-  $("hudGalletas").textContent = j.galletas;
-  $("hudRatas").textContent = (partida.mundo === "fabrica" ? "Enemigos vencidos: " : "Ratas vencidas: ") + partida.ratasVencidas;
+  // Información en pantalla (solo se cambia lo que cambió, para no hacer trabajar de más al navegador)
+  const porcentaje = Math.round((j.vida / j.vidaMax) * 100);
+  ponerEstilo("barraVida", "width", porcentaje + "%");
+  ponerEstilo("barraVida", "background", porcentaje > 50 ? "#5cc26b" : porcentaje > 25 ? "#f5b83d" : "#e5533d");
+  ponerTexto("textoVida", Math.ceil(j.vida) + " / " + j.vidaMax);
+  ponerTexto("tiempo", formatoTiempo(partida.tiempo));
+  ponerTexto("hudNivel", "Nivel " + j.nivel);
+  ponerEstilo("barraNivel", "width", Math.round((j.experiencia / galletasParaSubir(j.nivel)) * 100) + "%");
+  ponerTexto("hudGalletas", String(j.galletas));
+  ponerTexto("hudRatas", "Enemigos vencidos: " + partida.ratasVencidas);
   // Objetos juntados para el poder: 3 bolitas que se llenan
   const listo = j.objetos >= OBJETOS_PARA_PODER;
   [...$("bolitasPoder").children].forEach((b, i) => b.classList.toggle("llena", i < j.objetos));
   $("cartelPoder").classList.toggle("listo", listo);
   $("btnPoder").classList.toggle("listo", listo);
+}
+
+// Cambian un texto o un estilo de la pantalla solo si es distinto al que ya tiene
+const yaPuesto = {};
+function ponerTexto(id, texto) {
+  if (yaPuesto[id] === texto) return;
+  yaPuesto[id] = texto;
+  $(id).textContent = texto;
+}
+function ponerEstilo(id, propiedad, valor) {
+  const clave = id + propiedad;
+  if (yaPuesto[clave] === valor) return;
+  yaPuesto[clave] = valor;
+  $(id).style[propiedad] = valor;
 }
 
 // Quita la sombra de un modelo y de todas sus piezas.
@@ -784,17 +890,22 @@ function sincronizar(lista, modelos, crear, mover) {
     if (!vivos.has(id)) {
       escena.remove(m);
       modelos.delete(id);
+      if (modelos === modelosGalletas) reservaGalletas.push(m); // las galletas se reutilizan
     }
   }
 }
 
 // Mensajito grande que aparece y se va (por ejemplo, al subir de nivel)
+let quitarAviso = null;
 function avisar(texto) {
   const aviso = $("aviso");
   aviso.textContent = texto;
   aviso.classList.remove("mostrar");
   void aviso.offsetWidth; // reinicia la animación
   aviso.classList.add("mostrar");
+  // Se quita a los 1.4 s aunque el computador tenga las animaciones apagadas
+  clearTimeout(quitarAviso);
+  quitarAviso = setTimeout(() => aviso.classList.remove("mostrar"), 1400);
 }
 
 // ===== Bucle principal =====

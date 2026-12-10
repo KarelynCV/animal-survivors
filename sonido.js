@@ -208,6 +208,16 @@ const sonidos = {
     nota({ frecuencia: 196, hasta: 247, duracion: 0.3, onda: "sawtooth", volumen: 0.1, retraso: 1.1 });
     nota({ frecuencia: 247, hasta: 165, duracion: 0.45, onda: "sawtooth", volumen: 0.1, retraso: 1.45 });
   },
+  duo() {
+    sonidos.jefe();
+    setTimeout(() => sonidos.risa(), 900);
+    nota({ frecuencia: 196, hasta: 247, duracion: 0.3, onda: "sawtooth", volumen: 0.1, retraso: 1.6 });
+  },
+  fusion() {
+    // Ruido de máquina que se arma: golpes metálicos y un acorde grave
+    [0, 0.2, 0.4, 0.6].forEach((r) => ruido({ duracion: 0.15, volumen: 0.25, filtro: 1500, retraso: r }));
+    [98, 123, 147].forEach((f) => nota({ frecuencia: f, duracion: 1.2, onda: "sawtooth", volumen: 0.08, retraso: 0.8 }));
+  },
   laserAviso() {
     nota({ frecuencia: 300, hasta: 1200, duracion: 0.9, onda: "sine", volumen: 0.06 }); // se va cargando
   },
