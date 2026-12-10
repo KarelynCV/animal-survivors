@@ -2,7 +2,7 @@
 // Une todo: dibuja el mundo y los personajes, lee el teclado y le pide a la lógica
 // que avance la partida. La lógica decide; este archivo solo muestra lo que pasa.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
-import { crearPersonaje, crearRata, crearSapo, crearCuervo, crearHiena, crearRobot, animarPersonaje, animarRata, animarSapo, animarCuervo, animarHiena, animarRobot, toon, pieza, esfera, figura, contorno } from "./personajes.js";
+import { crearPersonaje, crearRata, crearSapo, crearCuervo, crearHiena, crearRobot, animarPersonaje, animarRata, animarSapo, animarCuervo, animarHiena, animarRobot, toon, pieza, esfera, figura, contorno, juntarFiguras } from "./personajes.js";
 import { crearMaquina, animarMaquina, crearZorro, animarZorro, crearSerpiente, animarSerpiente, crearEscorpion, animarEscorpion, crearTorreta, animarTorreta, crearRobotote } from "./personajes.js";
 import { PERSONAJES, PODERES, OBJETOS_PARA_PODER, RADIO_CUPULA, MUNDOS, LASER, EMBESTIDA, BOMBA_RADIO, crearPartida, actualizar, galletasParaSubir, ataqueDe, elegirMejora } from "./logica.js";
 import { TIENDA, DESBLOQUEOS, TEXTO_MUNDO_BLOQUEADO, precioMejora, cargarProgreso, personajeDisponible, mundoDisponible,
@@ -256,6 +256,39 @@ for (const l of MUNDOS.guarida.lavas) {
   lava.position.set(l.x, 0.03, l.z);
   mapas.guarida.add(borde, lava);
 }
+
+// ===== Juntar las piezas del mapa =====
+// Cada barril, caja o roca tiene varias piezas, y cada pieza es un dibujo aparte para la tarjeta de video.
+// Como el mapa no se mueve, se juntan todas las piezas del mismo material que están en la misma
+// zona (cuadros de 24x24) en una sola figura. Así se dibujan unas pocas figuras grandes en vez de cientos.
+const ZONA = 24;
+
+function juntarMapa(mapa) {
+  mapa.updateMatrixWorld(true);
+  const grupos = new Map(); // "zona + material" -> { material, sombra, figuras }
+  const sueltas = [];
+  mapa.traverse((pieza) => {
+    // Las bandas tienen su propia imagen que se mueve: esas se dejan como están
+    if (!pieza.isMesh || pieza.material.map) return;
+    const zx = Math.floor(pieza.matrixWorld.elements[12] / ZONA);
+    const zz = Math.floor(pieza.matrixWorld.elements[14] / ZONA);
+    const clave = zx + "," + zz + "," + pieza.material.uuid + "," + pieza.castShadow;
+    if (!grupos.has(clave)) grupos.set(clave, { material: pieza.material, sombra: pieza.castShadow, figuras: [] });
+    const figura = pieza.geometry.clone();
+    figura.applyMatrix4(pieza.matrixWorld); // la figura queda puesta en su sitio del mapa
+    grupos.get(clave).figuras.push(figura);
+    sueltas.push(pieza);
+  });
+  for (const pieza of sueltas) pieza.removeFromParent();
+  for (const { material, sombra, figuras } of grupos.values()) {
+    const malla = new THREE.Mesh(juntarFiguras(figuras), material);
+    malla.castShadow = sombra;
+    malla.receiveShadow = true;
+    mapa.add(malla);
+    for (const f of figuras) f.dispose();
+  }
+}
+for (const mapa of Object.values(mapas)) juntarMapa(mapa);
 
 // Los mapas no se mueven: se calcula su posición una vez y no en cada cuadro
 for (const mapa of Object.values(mapas)) {

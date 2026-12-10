@@ -165,6 +165,75 @@ function figura(Clase, ...medidas) {
   return figuras.get(clave);
 }
 
+// Junta varias figuras (ya puestas en su sitio) en una sola
+export function juntarFiguras(figuras) {
+  let totalPuntos = 0;
+  let totalIndices = 0;
+  for (const f of figuras) {
+    totalPuntos += f.attributes.position.count;
+    totalIndices += f.index ? f.index.count : f.attributes.position.count;
+  }
+  const posiciones = new Float32Array(totalPuntos * 3);
+  const normales = new Float32Array(totalPuntos * 3);
+  const uvs = new Float32Array(totalPuntos * 2);
+  const indices = new Uint32Array(totalIndices);
+  let punto = 0;
+  let indice = 0;
+  for (const f of figuras) {
+    const cuantos = f.attributes.position.count;
+    posiciones.set(f.attributes.position.array, punto * 3);
+    normales.set(f.attributes.normal.array, punto * 3);
+    if (f.attributes.uv) uvs.set(f.attributes.uv.array, punto * 2);
+    if (f.index) {
+      for (let i = 0; i < f.index.count; i++) indices[indice++] = f.index.array[i] + punto;
+    } else {
+      for (let i = 0; i < cuantos; i++) indices[indice++] = i + punto;
+    }
+    punto += cuantos;
+  }
+  const junta = new THREE.BufferGeometry();
+  junta.setAttribute("position", new THREE.BufferAttribute(posiciones, 3));
+  junta.setAttribute("normal", new THREE.BufferAttribute(normales, 3));
+  junta.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  junta.setIndex(new THREE.BufferAttribute(indices, 1));
+  junta.computeBoundingSphere();
+  return junta;
+}
+
+// Junta las piezas que no se mueven de un grupo: una sola figura por cada material.
+// Así un enemigo se dibuja con pocas figuras y no con veinte. "seMueven" son las partes
+// que tienen animación propia (patas, alas, cola...): esas se dejan aparte.
+// "clave" sirve para hacerlo una sola vez por tipo de enemigo y reutilizar las figuras.
+const piezasJuntas = new Map();
+export function juntarQuietas(grupo, seMueven = [], clave = null) {
+  const piezas = [];
+  grupo.traverse((pieza) => {
+    if (!pieza.isMesh) return;
+    for (let o = pieza; o && o !== grupo; o = o.parent) if (seMueven.includes(o)) return;
+    piezas.push(pieza);
+  });
+  if (piezas.length < 2) return;
+  let juntas = clave ? piezasJuntas.get(clave) : null;
+  if (!juntas) {
+    grupo.updateMatrixWorld(true);
+    const inversa = new THREE.Matrix4().copy(grupo.matrixWorld).invert();
+    const porMaterial = new Map();
+    for (const pieza of piezas) {
+      if (!porMaterial.has(pieza.material)) porMaterial.set(pieza.material, []);
+      const enElGrupo = new THREE.Matrix4().multiplyMatrices(inversa, pieza.matrixWorld);
+      porMaterial.get(pieza.material).push(pieza.geometry.clone().applyMatrix4(enElGrupo));
+    }
+    juntas = [...porMaterial].map(([material, figuras]) => ({ material, figura: juntarFiguras(figuras) }));
+    if (clave) piezasJuntas.set(clave, juntas);
+  }
+  for (const pieza of piezas) pieza.removeFromParent();
+  for (const { material, figura } of juntas) {
+    const malla = new THREE.Mesh(figura, material);
+    malla.castShadow = material !== contorno; // el contorno nunca hace sombra
+    grupo.add(malla);
+  }
+}
+
 function esfera(radio, material, x, y, z, sx = 1, sy = 1, sz = 1, borde = false) {
   return pieza(figura(THREE.SphereGeometry, radio, 32, 20), material, x, y, z, sx, sy, sz, borde);
 }
@@ -1054,6 +1123,7 @@ export function crearRata(jefe = false) {
   cola.position.set(0, 0.35, -0.42);
   cuerpo.add(cola);
 
+  juntarQuietas(cuerpo, [...patas, cola], jefe ? "ratota" : "rata");
   return { raiz, cuerpo, patas, cola, fase: Math.random() * 6 };
 }
 
@@ -1107,6 +1177,7 @@ export function crearSapo() {
   const boca = pieza(geoSapo.boca, mat.ojoNegro, 0, 0.48, 0.43);
   boca.rotation.z = Math.PI + Math.PI * 0.1;
   cuerpo.add(boca);
+  juntarQuietas(cuerpo, [], "sapo");
   return { raiz, cuerpo };
 }
 
@@ -1180,6 +1251,8 @@ export function crearCuervo() {
   const cola = pieza(geoCuervo.cola, matCuervo.plumas, 0, 0.02, -0.62, 1.4, 1, 0.3, true);
   cola.rotation.x = -Math.PI / 2;
   cuerpo.add(cola);
+  juntarQuietas(cuerpo, alas, "cuervo");
+  alas.forEach((ala, i) => juntarQuietas(ala, [], "alaCuervo" + i));
   return { raiz, cuerpo, alas, fase: Math.random() * 6 };
 }
 
@@ -1564,6 +1637,8 @@ export function crearRobot() {
     cuerpo.add(pata);
     patas.push(pata);
   }
+  juntarQuietas(cuerpo, [antena, ...patas, ...brazos], "robot");
+  brazos.forEach((brazo, i) => juntarQuietas(brazo, [], "brazoRobot" + i));
   return { raiz, cuerpo, antena, patas, brazos, fase: Math.random() * 6 };
 }
 
@@ -1634,6 +1709,7 @@ export function crearSerpiente() {
   ojitosBravos(cabeza, 0.12, 0.06, 0.24);
   const lengua = pieza(geoFab.lengua, matFab.lengua, 0, -0.1, 0.34);
   cabeza.add(lengua);
+  juntarQuietas(cuerpo, [...segmentos, lengua], "serpiente");
   return { raiz, cuerpo, segmentos, lengua, fase: Math.random() * 6 };
 }
 export function animarSerpiente(s, tiempo) {
@@ -1682,6 +1758,9 @@ export function crearEscorpion() {
   cola.add(aguijon);
   cola.add(pieza(geoFab.brillo, matFab.veneno, 0, 0.46, 0.33, 1.6, 1.6, 1.6));
   cuerpo.add(cola);
+  juntarQuietas(cuerpo, [...pinzas, cola], "escorpion");
+  pinzas.forEach((pinza, i) => juntarQuietas(pinza, [], "pinzaEscorpion" + i));
+  juntarQuietas(cola, [], "colaEscorpion");
   return { raiz, cuerpo, pinzas, cola, fase: Math.random() * 6 };
 }
 export function animarEscorpion(e, tiempo) {
@@ -1718,6 +1797,7 @@ export function crearTorreta() {
   cabeza.add(cano);
   const luz = pieza(geoFab.brillo, matFab.luzRoja, 0, 0.12, 0.27, 2.2, 2.2, 2.2);
   cabeza.add(luz);
+  juntarQuietas(cuerpo, [luz], "torreta");
   return { raiz, cuerpo, cabeza, luz, fase: Math.random() * 6 };
 }
 export function animarTorreta(t, tiempo) {

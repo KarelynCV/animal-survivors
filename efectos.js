@@ -2,7 +2,7 @@
 // Cómo se VEN los ataques, las galletas y los efectos (humito, chispas, ondas).
 // La lógica dice qué pasó; aquí solo se dibuja bonito y se borra cuando termina.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
-import { toon, pieza, esfera, figura } from "./personajes.js";
+import { toon, pieza, esfera, figura, juntarQuietas } from "./personajes.js";
 
 // ===== Figuras que se repiten muchas veces (se crean una sola vez) =====
 const geo = {
@@ -42,6 +42,7 @@ export function crearGalleta() {
     grupo.add(pieza(geo.chispa, mat.chips, x, 0.05, z, 1, 0.5, 1));
   }
   grupo.rotation.x = 0.5; // un poquito parada para que se vea
+  juntarQuietas(grupo, [], "galleta");
   const raiz = new THREE.Group();
   raiz.add(grupo);
   return raiz;
