@@ -636,6 +636,18 @@ function moverEnemigos(partida, dt) {
   // A las ratas también les estorba la basura
   // (los cuervos vuelan por encima, a ellos no)
   for (const e of lista) if (!e.vuela) sacarDeObstaculos(e, e.radio);
+
+  // Nadie se le mete al jugador: se quedan alrededor, pegaditos al borde
+  for (const e of lista) {
+    const dx = e.x - j.x;
+    const dz = e.z - j.z;
+    const lejos = Math.sqrt(dx * dx + dz * dz) || 0.01;
+    const minimo = RADIO_JUGADOR + e.radio;
+    if (lejos < minimo) {
+      e.x = j.x + (dx / lejos) * minimo;
+      e.z = j.z + (dz / lejos) * minimo;
+    }
+  }
 }
 
 // ===== Ataques =====
@@ -1120,7 +1132,7 @@ function morder(partida, dt) {
   const j = partida.jugador;
   for (const e of partida.enemigos) {
     if (e.vida <= 0 || e.recargaMordida > 0 || e.aturdida > 0 || e.dano <= 0 || intocable(j)) continue;
-    if (distancia(j, e) < RADIO_JUGADOR + e.radio) {
+    if (distancia(j, e) < RADIO_JUGADOR + e.radio + 0.15) { // un poquito de margen: se quedan en el borde
       j.vida -= e.dano;
       e.recargaMordida = 1;
       // Si no estaba parpadeando, se le riegan hasta 3 galletas
