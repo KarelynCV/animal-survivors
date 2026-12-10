@@ -156,8 +156,21 @@ function pieza(geometria, material, x, y, z, sx = 1, sy = 1, sz = 1, borde = fal
   return malla;
 }
 
+// Las figuras iguales se crean una sola vez y se reutilizan (así no se llena la memoria
+// cuando salen muchos enemigos iguales)
+const figuras = new Map();
+function figura(Clase, ...medidas) {
+  const clave = Clase.name + medidas.join(",");
+  if (!figuras.has(clave)) figuras.set(clave, new Clase(...medidas));
+  return figuras.get(clave);
+}
+
 function esfera(radio, material, x, y, z, sx = 1, sy = 1, sz = 1, borde = false) {
-  return pieza(new THREE.SphereGeometry(radio, 32, 20), material, x, y, z, sx, sy, sz, borde);
+  return pieza(figura(THREE.SphereGeometry, radio, 32, 20), material, x, y, z, sx, sy, sz, borde);
+}
+// Esfera con menos caras, para los enemigos que salen de a muchos
+function esferaBaja(radio, material, x, y, z, sx = 1, sy = 1, sz = 1, borde = false) {
+  return pieza(figura(THREE.SphereGeometry, radio, 14, 10), material, x, y, z, sx, sy, sz, borde);
 }
 
 // Brazo o pierna que cuelga de un "pivote" para poder moverlo.
@@ -650,15 +663,20 @@ function crearMapache() {
   p.brazoIzq.add(tapa);
   p.fijoIzq = -0.55;
 
-  // Cola esponjosa con anillos: bolitas grises y oscuras que se van achicando
+  // Cola esponjosa de una sola pieza, con rayas pintadas y la punta oscura
+  const pielCola = pielPintada((c) => {
+    c.fillStyle = "#8e8e99";
+    c.fillRect(0, 0, 512, 256);
+    c.fillStyle = "#3a3a44";
+    c.fillRect(0, 0, 512, 55);     // punta
+    c.fillRect(0, 95, 512, 32);
+    c.fillRect(0, 165, 512, 30);
+  });
   const cola = new THREE.Group();
   cola.position.set(0, 0.45, -0.5);
-  for (let i = 0; i < 9; i++) {
-    const t = i / 8;
-    const material = i % 2 === 0 ? mat.gris : mat.grisOscuro;
-    const bolita = esfera(0.17 - 0.06 * t, material, 0.08 * Math.sin(t * 3), 0.05 + 0.65 * t * t, -0.12 - 0.55 * t, 1, 1, 1, true);
-    cola.add(bolita);
-  }
+  const peluda = esfera(0.22, pielCola, 0, 0.32, -0.28, 1, 2.0, 1, true);
+  peluda.rotation.x = -0.75; // hacia atrás y hacia arriba
+  cola.add(peluda);
   cuerpo.add(cola);
   p.cola = cola;
 
@@ -1311,6 +1329,174 @@ export function animarHiena(h, dt, tiempo, riendo) {
   h.chispa.scale.setScalar(0.7 + Math.random() * 0.6);
 }
 
+// ===== El Zorro Mecánico, jefe de la Fábrica =====
+const matZorro = {
+  pelo: toon(0xf08a3c, true),
+  blanco: toon(0xfff6ea, true),
+  oscuro: toon(0x5a3424, true),
+  iris: toon(0x3fae6a),
+  metal: toon(0xaab4be, true),
+  metalOscuro: toon(0x5f6873),
+  luz: new THREE.MeshBasicMaterial({ color: 0x5ee7ff }),
+  lente: new THREE.MeshBasicMaterial({ color: 0xff3b3b })
+};
+
+export function crearZorro() {
+  // Pelaje naranja con pechito y cachetes blancos, pintados planos
+  const pielCuerpo = pielPintada((c) => {
+    c.fillStyle = "#f08a3c";
+    c.fillRect(0, 0, 512, 256);
+    c.fillStyle = "#fff6ea";
+    elipse(c, 128, 160, 50, 95);
+  });
+  const pielCabeza = pielPintada((c) => {
+    c.fillStyle = "#f08a3c";
+    c.fillRect(0, 0, 512, 256);
+    c.fillStyle = "#fff6ea";
+    elipse(c, 80, 175, 48, 45);   // cachetes blancos
+    elipse(c, 176, 175, 48, 45);
+    elipse(c, 128, 205, 40, 50);
+  });
+  const p = crearBase(pielCuerpo, pielCabeza, 0.85); // esbelto
+  const { raiz, cuerpo, cabeza } = p;
+  raiz.scale.setScalar(1.8);
+
+  // Sombrero de copa vinotinto, un poquito ladeado, con cinta negra y un engranaje dorado
+  const sombrero = new THREE.Group();
+  sombrero.position.set(0.05, 0.6, -0.02);
+  sombrero.rotation.set(-0.1, 0, -0.18);
+  const vino = toon(0x7b1e3a, true);
+  sombrero.add(pieza(new THREE.CylinderGeometry(0.36, 0.36, 0.05, 32), vino, 0, 0, 0, 1, 1, 1, true));
+  sombrero.add(pieza(new THREE.CylinderGeometry(0.22, 0.24, 0.42, 32), vino, 0, 0.23, 0, 1, 1, 1, true));
+  sombrero.add(pieza(new THREE.CylinderGeometry(0.245, 0.245, 0.08, 32), mat.ojoNegro, 0, 0.07, 0));
+  const engranaje = new THREE.Group();
+  engranaje.add(pieza(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 16), mat.dorado, 0, 0, 0, 1, 1, 1, true));
+  for (let i = 0; i < 6; i++) {
+    const diente = pieza(new THREE.BoxGeometry(0.03, 0.03, 0.03), mat.dorado, Math.cos(i * Math.PI / 3) * 0.075, 0, Math.sin(i * Math.PI / 3) * 0.075);
+    diente.rotation.y = -i * Math.PI / 3;
+    engranaje.add(diente);
+  }
+  engranaje.rotation.x = Math.PI / 2;
+  engranaje.position.set(-0.08, 0.07, 0.235);
+  sombrero.add(engranaje);
+  cabeza.add(sombrero);
+
+  // Orejas grandes y puntudas: la izquierda de pelo y la derecha de metal con tornillos
+  const orejaGeo = orejaPlana(0.42, 0.62, 0.1, 0.07);
+  const orejaDentro = orejaPlana(0.22, 0.36, 0.06, 0.02);
+  for (const lado of [-1, 1]) {
+    const oreja = new THREE.Group();
+    oreja.position.set(0.36 * lado, 0.62, -0.05);
+    oreja.rotation.set(-0.1, 0.2 * lado, -0.28 * lado);
+    const deMetal = lado === 1;
+    const fuera = new THREE.Mesh(orejaGeo, deMetal ? matZorro.metal : matZorro.pelo);
+    const borde = new THREE.Mesh(orejaGeo, mat.bordePlano);
+    borde.scale.setScalar(1.1);
+    fuera.add(borde);
+    oreja.add(fuera);
+    oreja.add(pieza(orejaDentro, deMetal ? matZorro.metalOscuro : matZorro.oscuro, 0, -0.05, 0.08));
+    if (deMetal) {
+      oreja.add(esfera(0.025, matZorro.metalOscuro, -0.1, -0.2, 0.08));
+      oreja.add(esfera(0.025, matZorro.metalOscuro, 0.1, -0.2, 0.08));
+    }
+    cabeza.add(oreja);
+  }
+
+  // Ojos verdes con mirada brava; el derecho tiene un monóculo con lente roja
+  for (const lado of [-1, 1]) {
+    const ojo = new THREE.Group();
+    ojo.position.set(0.25 * lado, 0.06, 0);
+    ojo.add(esfera(0.12, mat.brillo, 0, 0, 0.58, 1, 1.12, 0.5));
+    ojo.add(esfera(0.1, matZorro.iris, 0, -0.005, 0.6, 1, 1.12, 0.5));
+    ojo.add(esfera(0.055, mat.ojoNegro, 0, -0.005, 0.625, 0.8, 1.2, 0.45));
+    ojo.add(esfera(0.03, mat.brillo, 0.03 * lado, -0.01, 0.655));
+    const parpado = esfera(0.14, matZorro.pelo, 0, 0.1, 0.6, 1.15, 0.5, 0.55);
+    parpado.rotation.z = 0.45 * lado;
+    ojo.add(parpado);
+    cabeza.add(ojo);
+    p.ojos.push(ojo);
+    const ceja = pieza(new THREE.CapsuleGeometry(0.032, 0.16, 4, 8), matZorro.oscuro, 0.22 * lado, 0.23, 0.6, 1, 1, 1, true);
+    ceja.rotation.z = Math.PI / 2 + 0.5 * lado;
+    cabeza.add(ceja);
+  }
+  const monoculo = pieza(new THREE.TorusGeometry(0.15, 0.035, 8, 24), matZorro.metal, 0.25, 0.05, 0.67, 1, 1, 1, true);
+  cabeza.add(monoculo);
+  const lente = new THREE.Mesh(new THREE.CircleGeometry(0.13, 24),
+    new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.45 }));
+  lente.position.set(0.25, 0.05, 0.675);
+  cabeza.add(lente);
+  p.lente = lente;
+  const cadena = pieza(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 6), matZorro.metalOscuro, 0.4, -0.12, 0.5);
+  cadena.rotation.set(-0.3, 0, 0.35);
+  cabeza.add(cadena);
+
+  // Hocico blanco puntudito con nariz negra y sonrisa de lado
+  cabeza.add(esfera(0.17, matZorro.blanco, 0, -0.17, 0.56, 1.1, 0.75, 1.25)); // sin contorno: se funde con los cachetes
+  cabeza.add(esfera(0.06, mat.ojoNegro, 0, -0.1, 0.77, 1.3, 0.85, 0.8));
+  cabeza.add(esfera(0.016, mat.brillo, -0.025, -0.08, 0.81));
+  const sonrisa = pieza(new THREE.TorusGeometry(0.06, 0.014, 8, 16, Math.PI * 0.8), mat.ojoNegro, 0.025, -0.19, 0.735);
+  sonrisa.rotation.set(-0.45, 0, Math.PI + 0.25);
+  cabeza.add(sonrisa);
+
+  // Armadura en el pecho con un núcleo de energía azul
+  // (una tajada de esfera un poquito más grande que el cuerpo, solo al frente)
+  const peto = new THREE.Mesh(new THREE.SphereGeometry(0.66, 32, 16, Math.PI / 2 - 0.75, 1.5, 0.6, 0.75), matZorro.metal);
+  peto.position.y = 0.72;
+  peto.scale.set(0.845 * 1.05, 1.035 * 1.05, 0.83 * 1.05);
+  cuerpo.add(peto);
+  const nucleo = esfera(0.09, matZorro.luz, 0, 1.0, 0.56, 1, 1, 0.4);
+  cuerpo.add(pieza(new THREE.TorusGeometry(0.11, 0.03, 8, 20), matZorro.metalOscuro, 0, 1.0, 0.55, 1, 1, 1, true));
+  cuerpo.add(nucleo);
+  p.nucleo = nucleo;
+  for (const lado of [-1, 1]) cuerpo.add(esfera(0.03, matZorro.metalOscuro, 0.27 * lado, 1.05, 0.44));
+
+  // Brazo izquierdo de pelo y brazo derecho mecánico con pinza
+  p.brazoIzq = extremidad(cuerpo, -0.48, 1.0, 0.1, 0.13, 0.85, 1.4, 0.85, 0.2, matZorro.pelo, matZorro.oscuro);
+  const brazo = new THREE.Group();
+  brazo.position.set(0.5, 1.0, 0.1);
+  brazo.add(esfera(0.12, matZorro.metal, 0, 0, 0, 1, 1, 1, true));       // hombro
+  brazo.add(pieza(new THREE.CylinderGeometry(0.06, 0.06, 0.32, 10), matZorro.metalOscuro, 0, -0.2, 0));
+  brazo.add(esfera(0.08, matZorro.metal, 0, -0.38, 0, 1, 1, 1, true));    // muñeca
+  for (const dedo of [-1, 1]) {
+    const pinza = pieza(new THREE.ConeGeometry(0.05, 0.18, 6), matZorro.metal, 0.05 * dedo, -0.52, 0, 1, 1, 1, true);
+    pinza.rotation.z = Math.PI - 0.35 * dedo;
+    brazo.add(pinza);
+  }
+  cuerpo.add(brazo);
+  p.brazoDer = brazo;
+  p.piernaIzq = extremidad(cuerpo, -0.22, 0.38, 0.05, 0.15, 1, 1.0, 1.1, 0.12, matZorro.pelo, matZorro.oscuro);
+  p.piernaDer = extremidad(cuerpo, 0.22, 0.38, 0.05, 0.15, 1, 1.0, 1.1, 0.12, matZorro.pelo, matZorro.oscuro);
+
+  // Colota de zorro: delgadita en la base, gordita en el medio y con la punta blanca
+  const cola = new THREE.Group();
+  cola.position.set(0, 0.45, -0.45);
+  const partes = [
+    [0.14, matZorro.pelo, 0.08, -0.12, 1.3],
+    [0.27, matZorro.pelo, 0.32, -0.38, 1.45],
+    [0.2, matZorro.blanco, 0.6, -0.62, 1.25]
+  ];
+  for (const [radio, material, y, z, largo] of partes) {
+    const parte = esfera(radio, material, 0, y, z, 1, 1, largo, true);
+    parte.rotation.x = 0.75;
+    cola.add(parte);
+  }
+  cuerpo.add(cola);
+  p.cola = cola;
+
+  p.velocidad = 2.3;
+  p.pasos = 0;
+  p.proximoParpadeo = 2;
+  return p;
+}
+
+// El zorro camina; el núcleo y el monóculo brillan
+export function animarZorro(z, dt, tiempo) {
+  animarPersonaje(z, true, dt, tiempo);
+  z.brazoDer.rotation.x = Math.sin(tiempo * 3) * 0.3;
+  z.nucleo.scale.setScalar(0.85 + Math.sin(tiempo * 6) * 0.15);
+  z.lente.material.opacity = 0.35 + Math.sin(tiempo * 4) * 0.15;
+}
+
 // ===== Robotcito de chatarra (lo fabrica la Hiena) =====
 const matRobot = {
   metal: toon(0xa9b4c0, true),
@@ -1327,36 +1513,32 @@ export function crearRobot() {
   const cuerpo = new THREE.Group();
   raiz.add(cuerpo);
 
-  // Cuerpo de lata redondita con un parche oxidado y tornillos
-  cuerpo.add(pieza(new THREE.CapsuleGeometry(0.24, 0.12, 6, 16), matRobot.metal, 0, 0.42, 0, 1.1, 1, 1, true));
-  cuerpo.add(pieza(new THREE.CylinderGeometry(0.265, 0.265, 0.05, 20), matRobot.oscuro, 0, 0.42, 0, 1.1, 1, 1));
-  const parche = pieza(new THREE.BoxGeometry(0.14, 0.1, 0.03), matRobot.oxido, -0.1, 0.5, 0.24);
+  // Cuerpo de lata redondita con un parche oxidado
+  cuerpo.add(pieza(figura(THREE.CapsuleGeometry, 0.24, 0.12, 6, 16), matRobot.metal, 0, 0.42, 0, 1.1, 1, 1, true));
+  const parche = pieza(figura(THREE.BoxGeometry, 0.14, 0.1, 0.03), matRobot.oxido, -0.1, 0.5, 0.24);
   parche.rotation.z = 0.3;
   cuerpo.add(parche);
-  cuerpo.add(esfera(0.025, matRobot.tornillo, 0.1, 0.33, 0.25));
-  cuerpo.add(esfera(0.025, matRobot.tornillo, 0.14, 0.52, 0.22));
 
   // Cabeza grande con pantalla oscura y ojos rojos enojados, como su jefa
   const cabeza = new THREE.Group();
   cabeza.position.y = 0.88;
   cuerpo.add(cabeza);
-  cabeza.add(esfera(0.3, matRobot.metal, 0, 0, 0, 1.2, 0.9, 1, true));
-  cabeza.add(esfera(0.22, matRobot.pantalla, 0, -0.01, 0.24, 1.25, 0.72, 0.38));
+  cabeza.add(esferaBaja(0.3, matRobot.metal, 0, 0, 0, 1.2, 0.9, 1, true));
+  cabeza.add(esferaBaja(0.22, matRobot.pantalla, 0, -0.01, 0.24, 1.25, 0.72, 0.38));
   for (const lado of [-1, 1]) {
-    const ojo = esfera(0.055, matRobot.ojo, 0.1 * lado, 0, 0.31, 1.3, 0.6, 0.4);
+    const ojo = esferaBaja(0.055, matRobot.ojo, 0.1 * lado, 0, 0.31, 1.3, 0.6, 0.4);
     ojo.rotation.z = 0.4 * lado;
     cabeza.add(ojo);
     // Orejitas de lata redondas, para que se note quién los hizo
-    const oreja = esfera(0.11, matRobot.metal, 0.27 * lado, 0.2, -0.05, 1, 1, 0.45, true);
+    const oreja = esferaBaja(0.11, matRobot.metal, 0.27 * lado, 0.2, -0.05, 1, 1, 0.45, true);
     oreja.rotation.z = -0.4 * lado;
-    oreja.add(esfera(0.07, matRobot.oscuro, 0, 0, 0.18, 1, 1, 0.3));
     cabeza.add(oreja);
   }
   // Antena con bombillo
   const antena = new THREE.Group();
   antena.position.set(0.05, 0.24, 0);
-  antena.add(pieza(new THREE.CylinderGeometry(0.015, 0.015, 0.2, 6), matRobot.oscuro, 0, 0.1, 0));
-  antena.add(esfera(0.055, matRobot.bolita, 0, 0.22, 0, 1, 1, 1, true));
+  antena.add(pieza(figura(THREE.CylinderGeometry, 0.015, 0.015, 0.2, 6), matRobot.oscuro, 0, 0.1, 0));
+  antena.add(esferaBaja(0.055, matRobot.bolita, 0, 0.22, 0, 1, 1, 1, true));
   cabeza.add(antena);
 
   // Bracitos con pinza
@@ -1364,9 +1546,9 @@ export function crearRobot() {
   for (const lado of [-1, 1]) {
     const brazo = new THREE.Group();
     brazo.position.set(0.3 * lado, 0.5, 0);
-    brazo.add(pieza(new THREE.CylinderGeometry(0.035, 0.035, 0.18, 8), matRobot.oscuro, 0, -0.08, 0));
+    brazo.add(pieza(figura(THREE.CylinderGeometry, 0.035, 0.035, 0.18, 8), matRobot.oscuro, 0, -0.08, 0));
     for (const dedo of [-1, 1]) {
-      const pinza = pieza(new THREE.ConeGeometry(0.035, 0.1, 6), matRobot.metal, 0.025 * dedo, -0.2, 0, 1, 1, 1, true);
+      const pinza = pieza(figura(THREE.ConeGeometry, 0.035, 0.1, 6), matRobot.metal, 0.025 * dedo, -0.2, 0, 1, 1, 1, true);
       pinza.rotation.z = Math.PI - 0.3 * dedo;
       brazo.add(pinza);
     }
@@ -1378,7 +1560,7 @@ export function crearRobot() {
   // Patitas cortas
   const patas = [];
   for (const lado of [-1, 1]) {
-    const pata = esfera(0.09, matRobot.oscuro, 0.13 * lado, 0.1, 0.02, 1, 0.8, 1.25, true);
+    const pata = esferaBaja(0.09, matRobot.oscuro, 0.13 * lado, 0.1, 0.02, 1, 0.8, 1.25, true);
     cuerpo.add(pata);
     patas.push(pata);
   }
@@ -1394,6 +1576,167 @@ export function animarRobot(r, tiempo) {
   r.patas[1].position.y = 0.1 + Math.max(0, -Math.sin(f)) * 0.08;
   r.brazos[0].rotation.x = Math.sin(f) * 0.6;
   r.brazos[1].rotation.x = -Math.sin(f) * 0.6;
+}
+
+// ===== Enemigos de la Fábrica =====
+const geoFab = {
+  bola: new THREE.SphereGeometry(1, 14, 10),   // se escala para cada pieza
+  ojo: new THREE.SphereGeometry(0.07, 8, 6),
+  brillo: new THREE.SphereGeometry(0.025, 6, 4),
+  ceja: new THREE.CapsuleGeometry(0.016, 0.09, 2, 6),
+  lengua: new THREE.BoxGeometry(0.03, 0.01, 0.16),
+  pata: new THREE.CapsuleGeometry(0.025, 0.16, 2, 6),
+  pinza: new THREE.ConeGeometry(0.05, 0.16, 6),
+  cano: new THREE.CylinderGeometry(0.07, 0.08, 0.45, 10),
+  pataTorreta: new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6)
+};
+const matFab = {
+  serpiente: toon(0x8fd14f, true),        // verde limón
+  panzaSerpiente: toon(0xfff1a6, true),   // panza amarilla
+  lengua: toon(0xe53950),
+  escorpion: toon(0xe0464b, true),        // rojo cereza
+  escorpionOscuro: toon(0x9c2430),
+  veneno: new THREE.MeshBasicMaterial({ color: 0x9cff57 }),
+  luzRoja: new THREE.MeshBasicMaterial({ color: 0xff3b3b }),
+  naranjaZorro: toon(0xf08a3c, true)
+};
+function bola(material, x, y, z, sx, sy, sz, borde = true) {
+  return pieza(geoFab.bola, material, x, y, z, sx, sy, sz, borde);
+}
+// Ojitos bravos para los enemigos pequeños (en la cabeza que se pasa)
+function ojitosBravos(cabeza, separacion, y, z) {
+  for (const lado of [-1, 1]) {
+    cabeza.add(pieza(geoFab.ojo, mat.ojoNegro, separacion * lado, y, z));
+    cabeza.add(pieza(geoFab.brillo, mat.brillo, separacion * lado - 0.015, y + 0.02, z + 0.05));
+    const ceja = pieza(geoFab.ceja, mat.ojoNegro, separacion * lado, y + 0.1, z - 0.01);
+    ceja.rotation.z = Math.PI / 2 + 0.45 * lado; // la punta de adentro más abajo: cara de bravo
+    cabeza.add(ceja);
+  }
+}
+
+// La serpiente: cabeza grande y un cuerpo de bolitas que hace eses
+export function crearSerpiente() {
+  const raiz = new THREE.Group();
+  const cuerpo = new THREE.Group();
+  raiz.add(cuerpo);
+  const segmentos = [];
+  for (let i = 0; i < 5; i++) {
+    const r = 0.2 - i * 0.025;
+    const seg = bola(matFab.serpiente, 0, r, -0.12 - i * 0.2, r, r, r);
+    cuerpo.add(seg);
+    segmentos.push(seg);
+  }
+  const cabeza = new THREE.Group();
+  cabeza.position.set(0, 0.3, 0.18);
+  cuerpo.add(cabeza);
+  cabeza.add(bola(matFab.serpiente, 0, 0, 0, 0.3, 0.25, 0.3));
+  cabeza.add(bola(matFab.panzaSerpiente, 0, -0.08, 0.12, 0.2, 0.12, 0.18, false));
+  ojitosBravos(cabeza, 0.12, 0.06, 0.24);
+  const lengua = pieza(geoFab.lengua, matFab.lengua, 0, -0.1, 0.34);
+  cabeza.add(lengua);
+  return { raiz, cuerpo, segmentos, lengua, fase: Math.random() * 6 };
+}
+export function animarSerpiente(s, tiempo) {
+  const f = tiempo * 8 + s.fase;
+  s.segmentos.forEach((seg, i) => { seg.position.x = Math.sin(f - i * 0.9) * 0.12; });
+  s.lengua.scale.z = 0.5 + Math.abs(Math.sin(f * 1.5)) * 0.8;
+}
+
+// El escorpión: pinzas adelante y la cola enroscada con la punta de veneno
+export function crearEscorpion() {
+  const raiz = new THREE.Group();
+  const cuerpo = new THREE.Group();
+  raiz.add(cuerpo);
+  cuerpo.add(bola(matFab.escorpion, 0, 0.25, 0, 0.3, 0.2, 0.36));
+  const cabeza = new THREE.Group();
+  cabeza.position.set(0, 0.3, 0.3);
+  cuerpo.add(cabeza);
+  cabeza.add(bola(matFab.escorpion, 0, 0, 0, 0.22, 0.18, 0.18));
+  ojitosBravos(cabeza, 0.09, 0.05, 0.15);
+  const pinzas = [];
+  for (const lado of [-1, 1]) {
+    const brazo = new THREE.Group();
+    brazo.position.set(0.22 * lado, 0.22, 0.32);
+    brazo.add(bola(matFab.escorpionOscuro, 0, 0, 0.12, 0.07, 0.07, 0.14));
+    for (const dedo of [-1, 1]) {
+      const p = pieza(geoFab.pinza, matFab.escorpion, 0.04 * dedo, 0, 0.3, 1, 1, 1, true);
+      p.rotation.x = Math.PI / 2;
+      p.rotation.z = 0.3 * dedo;
+      brazo.add(p);
+    }
+    cuerpo.add(brazo);
+    pinzas.push(brazo);
+    for (let k = 0; k < 2; k++) {
+      const pata = pieza(geoFab.pata, matFab.escorpionOscuro, 0.3 * lado, 0.12, 0.08 - k * 0.2);
+      pata.rotation.z = 1.0 * lado;
+      cuerpo.add(pata);
+    }
+  }
+  // Cola: bolitas que suben y se curvan hacia adelante
+  const cola = new THREE.Group();
+  cola.position.set(0, 0.3, -0.3);
+  const puntos = [[0, -0.05], [0.18, -0.12], [0.36, -0.1], [0.5, 0.0], [0.56, 0.14]];
+  puntos.forEach(([y, z], i) => cola.add(bola(matFab.escorpion, 0, y, z, 0.1 - i * 0.008, 0.1 - i * 0.008, 0.1 - i * 0.008)));
+  const aguijon = pieza(geoFab.pinza, matFab.escorpionOscuro, 0, 0.5, 0.26, 1, 1, 1, true);
+  aguijon.rotation.x = 2.2;
+  cola.add(aguijon);
+  cola.add(pieza(geoFab.brillo, matFab.veneno, 0, 0.46, 0.33, 1.6, 1.6, 1.6));
+  cuerpo.add(cola);
+  return { raiz, cuerpo, pinzas, cola, fase: Math.random() * 6 };
+}
+export function animarEscorpion(e, tiempo) {
+  const f = tiempo * 10 + e.fase;
+  e.cuerpo.position.y = Math.abs(Math.sin(f)) * 0.04;
+  e.pinzas[0].rotation.y = Math.sin(f * 0.5) * 0.3;
+  e.pinzas[1].rotation.y = -Math.sin(f * 0.5) * 0.3;
+  e.cola.rotation.x = Math.sin(f * 0.3) * 0.15;
+}
+
+// Torreta del Zorro: trípode, cuerpo redondo con orejitas de zorro, cañón y luz roja
+export function crearTorreta() {
+  const raiz = new THREE.Group();
+  const cuerpo = new THREE.Group();
+  raiz.add(cuerpo);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const pata = pieza(geoFab.pataTorreta, mat.metalOscuro, Math.sin(a) * 0.18, 0.22, Math.cos(a) * 0.18);
+    pata.rotation.set(Math.cos(a) * 0.4, 0, -Math.sin(a) * 0.4);
+    cuerpo.add(pata);
+  }
+  const cabeza = new THREE.Group();
+  cabeza.position.y = 0.62;
+  cuerpo.add(cabeza);
+  cabeza.add(bola(mat.metal, 0, 0, 0, 0.3, 0.26, 0.3));
+  cabeza.add(bola(matFab.naranjaZorro, 0, 0.05, 0, 0.31, 0.08, 0.31, false));
+  for (const lado of [-1, 1]) {
+    const oreja = pieza(geoFab.pinza, matFab.naranjaZorro, 0.17 * lado, 0.28, 0, 1.4, 1.2, 0.6, true);
+    oreja.rotation.z = -0.3 * lado;
+    cabeza.add(oreja);
+  }
+  const cano = pieza(geoFab.cano, mat.metalOscuro, 0, -0.02, 0.35, 1, 1, 1, true);
+  cano.rotation.x = Math.PI / 2;
+  cabeza.add(cano);
+  const luz = pieza(geoFab.brillo, matFab.luzRoja, 0, 0.12, 0.27, 2.2, 2.2, 2.2);
+  cabeza.add(luz);
+  return { raiz, cuerpo, cabeza, luz, fase: Math.random() * 6 };
+}
+export function animarTorreta(t, tiempo) {
+  t.luz.visible = Math.floor(tiempo * 4 + t.fase) % 2 === 0;
+}
+
+// Robotote: el robot gigante, mini jefe de la Fábrica, con sombrerito de copa como su jefe
+export function crearRobotote() {
+  const r = crearRobot();
+  const vino = toon(0x7b1e3a, true);
+  const sombrero = new THREE.Group();
+  sombrero.add(pieza(new THREE.CylinderGeometry(0.22, 0.22, 0.03, 20), vino, 0, 0, 0, 1, 1, 1, true));
+  sombrero.add(pieza(new THREE.CylinderGeometry(0.13, 0.14, 0.24, 20), vino, 0, 0.13, 0, 1, 1, 1, true));
+  sombrero.add(pieza(new THREE.CylinderGeometry(0.145, 0.145, 0.05, 20), mat.ojoNegro, 0, 0.04, 0));
+  sombrero.position.set(-0.08, 1.15, 0);
+  sombrero.rotation.z = 0.2;
+  r.cuerpo.add(sombrero);
+  r.raiz.scale.setScalar(2.4);
+  return r;
 }
 
 // ===== Animación de cualquier protagonista =====
@@ -1470,4 +1813,4 @@ export function crearPersonaje(id) {
 }
 
 // Ayudantes para que el mapa use el mismo estilo
-export { toon, pieza, esfera, mat };
+export { toon, pieza, esfera, figura, mat, contorno };

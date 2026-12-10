@@ -101,7 +101,7 @@ const sonidos = {
     nota({ frecuencia: 1050, hasta: 1570, duracion: 0.08, onda: "sine", volumen: 0.12 });
   },
   vencida(ev) {
-    if (ev.enemigo === "hiena") return; // para ella suena la música de victoria
+    if (ev.enemigo === "hiena" || ev.enemigo === "zorro") return; // para los jefes finales suena la música de victoria
     if (ev.jefe) {
       // ¡Venciste a la Ratota! Fanfarria
       [523, 659, 784, 1047, 784, 1047].forEach((f, i) =>
@@ -201,6 +201,31 @@ const sonidos = {
     // ¡Tilín! El cascabel del gato
     [1568, 2093, 1568, 2093].forEach((f, i) => nota({ frecuencia: f, duracion: 0.15, onda: "sine", volumen: 0.12, retraso: i * 0.06 }));
     ruido({ duracion: 0.2, volumen: 0.2, filtro: 600, tipoFiltro: "lowpass" });
+  },
+  zorro() {
+    sonidos.jefe();
+    // "Mmm-jum": dos notas graves y engreídas
+    nota({ frecuencia: 196, hasta: 247, duracion: 0.3, onda: "sawtooth", volumen: 0.1, retraso: 1.1 });
+    nota({ frecuencia: 247, hasta: 165, duracion: 0.45, onda: "sawtooth", volumen: 0.1, retraso: 1.45 });
+  },
+  laserAviso() {
+    nota({ frecuencia: 300, hasta: 1200, duracion: 0.9, onda: "sine", volumen: 0.06 }); // se va cargando
+  },
+  laser() {
+    if (!sePuede("laser", 0.1)) return;
+    nota({ frecuencia: 1500, hasta: 200, duracion: 0.3, onda: "sawtooth", volumen: 0.12 }); // ¡ziuuu!
+  },
+  embestida() {
+    nota({ frecuencia: 120, hasta: 240, duracion: 0.7, onda: "square", volumen: 0.08 });
+    ruido({ duracion: 0.6, volumen: 0.15, filtro: 600, retraso: 0.8 });
+  },
+  torretas() {
+    [880, 660, 880].forEach((f, i) => nota({ frecuencia: f, duracion: 0.07, onda: "square", volumen: 0.06, retraso: i * 0.08 }));
+  },
+  disparoEnemigo(ev) {
+    if (!sePuede("disparoEnemigo", 0.15)) return;
+    if (ev.quien === "torreta") nota({ frecuencia: 900, hasta: 500, duracion: 0.06, onda: "square", volumen: 0.05 });
+    else nota({ frecuencia: 400, hasta: 250, duracion: 0.08, onda: "sine", volumen: 0.07 }); // ¡ptu!
   },
   tarjeta() {
     nota({ frecuencia: 880, hasta: 1320, duracion: 0.1, onda: "triangle", volumen: 0.15 });

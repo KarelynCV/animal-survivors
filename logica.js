@@ -96,7 +96,13 @@ const ENEMIGOS = {
   cuervo: { radio: 0.4,  dano: 4, galletas: 1, vida: 0.7, rapidez: 1.35, vuela: true },   // vuela en zigzag sobre la basura
   robot:  { radio: 0.4,  dano: 6, galletas: 1 },                                           // los fabrica la Hiena
   hiena:  { radio: 1.2,  dano: 20, galletas: 30, jefe: true },                             // la jefa final del Basurero
-  ratota: { radio: 1.0,  dano: 15, galletas: 12, jefe: true } // mini jefe
+  ratota: { radio: 1.0,  dano: 15, galletas: 12, jefe: true }, // mini jefe del Basurero
+  // La Fábrica
+  serpiente: { radio: 0.4, dano: 5, galletas: 1, vida: 0.8, rapidez: 1.25, ondula: true },  // avanza haciendo eses
+  escorpion: { radio: 0.5, dano: 6, galletas: 2, vida: 1.6, rapidez: 0.9, dispara: true },  // escupe veneno desde lejos
+  torreta:   { radio: 0.5, dano: 0, galletas: 2, quieta: true },                            // las pone el Zorro
+  robotote:  { radio: 1.0, dano: 15, galletas: 12, jefe: true },                            // mini jefe de la Fábrica
+  zorro:     { radio: 1.2, dano: 20, galletas: 30, jefe: true }                             // el jefe final de la Fábrica
 };
 const PRIMER_JEFE = 120;   // segundos hasta que llega la primera Ratota
 const CADA_JEFE = 120;     // y luego cada cuánto vuelve
@@ -105,6 +111,12 @@ const CADA_JEFE = 120;     // y luego cada cuánto vuelve
 const LLEGA_HIENA = 300;   // segundos (5:00)
 const VIDA_HIENA = 1600;
 const BOMBA = { vuelo: 0.7, mecha: 1.4, radio: 2.2, dano: 20 }; // tarda 0.7 s en caer y 1.4 s en explotar
+
+// ===== El Zorro Mecánico, jefe final de la Fábrica =====
+const VIDA_ZORRO = 1800;
+export const LASER = { aviso: 1.0, dura: 0.35, largo: 22, ancho: 0.6, dano: 15 };
+export const EMBESTIDA = { aviso: 0.8, rapidez: 17, dura: 0.9, dano: 20 };
+const BALA = { rapidez: 8, dano: 6 };   // disparos de torretas y escorpiones
 
 // ===== El mapa: la basura que estorba =====
 // Un número "al azar" que siempre da lo mismo, para que el mapa sea igual
@@ -115,16 +127,20 @@ function azar() {
   return (semilla - 1) / 2147483646;
 }
 
-// Tamaño de cada tipo de basura para los choques
-const RADIO_OBSTACULO = { llanta: 0.8, bolsa: 0.65, caja: 0.7, lata: 0.35 };
-const TIPOS = ["llanta", "bolsa", "caja", "lata", "lata"];
+// Tamaño de cada tipo de obstáculo para los choques
+const RADIO_OBSTACULO = { llanta: 0.8, bolsa: 0.65, caja: 0.7, lata: 0.35, barril: 0.6, cajon: 0.8, tubo: 0.5 };
+const TIPOS = {
+  basurero: ["llanta", "bolsa", "caja", "lata", "lata"],
+  fabrica: ["barril", "barril", "cajon", "tubo"]
+};
 
-function generarObstaculos() {
+function generarObstaculos(mundo) {
   const lista = [];
   for (let i = 0; i < 160; i++) {
     const angulo = azar() * Math.PI * 2;
     const distancia = 6 + azar() * 88; // el centro queda libre para empezar
-    const tipo = TIPOS[Math.floor(azar() * TIPOS.length)];
+    const tipos = TIPOS[mundo];
+    const tipo = tipos[Math.floor(azar() * tipos.length)];
     lista.push({
       tipo: tipo,
       x: Math.cos(angulo) * distancia,
@@ -136,12 +152,38 @@ function generarObstaculos() {
   }
   return lista;
 }
-export const OBSTACULOS = generarObstaculos();
+// Bandas transportadoras de la Fábrica: rectángulos que empujan lo que esté encima
+function generarBandas() {
+  const lista = [];
+  for (let i = 0; i < 24; i++) {
+    const angulo = azar() * Math.PI * 2;
+    const distancia = 10 + azar() * 75;
+    const horizontal = azar() < 0.5;
+    const sentido = azar() < 0.5 ? 1 : -1;
+    lista.push({
+      x: Math.cos(angulo) * distancia,
+      z: Math.sin(angulo) * distancia,
+      dirX: horizontal ? sentido : 0,  // hacia dónde empuja
+      dirZ: horizontal ? 0 : sentido,
+      largo: 10,
+      ancho: 2.4
+    });
+  }
+  return lista;
+}
+
+// Cada mundo tiene sus obstáculos y sus bandas (iguales en todas las partidas)
+export const MUNDOS = {
+  basurero: { nombre: "El Basurero", obstaculos: generarObstaculos("basurero"), bandas: [] },
+  fabrica:  { nombre: "La Fábrica",  obstaculos: generarObstaculos("fabrica"),  bandas: generarBandas() }
+};
+export const OBSTACULOS = MUNDOS.basurero.obstaculos;
+let obstaculos = MUNDOS.basurero.obstaculos; // los del mundo de la partida actual
 
 // Si un círculo (jugador o rata) se metió en un obstáculo, lo saca por el borde.
 // Así uno "resbala" alrededor de la basura en vez de atravesarla.
 function sacarDeObstaculos(cosa, radio) {
-  for (const o of OBSTACULOS) {
+  for (const o of obstaculos) {
     const dx = cosa.x - o.x;
     const dz = cosa.z - o.z;
     const distancia = Math.sqrt(dx * dx + dz * dz) || 0.01;
@@ -153,21 +195,38 @@ function sacarDeObstaculos(cosa, radio) {
   }
 }
 
+// Si algo está encima de una banda, la banda lo lleva
+const RAPIDEZ_BANDA = 3;
+function empujarBandas(partida, cosa, dt) {
+  for (const b of MUNDOS[partida.mundo].bandas) {
+    const dx = cosa.x - b.x;
+    const dz = cosa.z - b.z;
+    const aLoLargo = dx * b.dirX + dz * b.dirZ;
+    const deLado = Math.abs(dx * b.dirZ - dz * b.dirX);
+    if (Math.abs(aLoLargo) < b.largo / 2 && deLado < b.ancho / 2) {
+      cosa.x += b.dirX * RAPIDEZ_BANDA * dt;
+      cosa.z += b.dirZ * RAPIDEZ_BANDA * dt;
+    }
+  }
+}
+
 function distancia(a, b) {
   return Math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
 }
 
 // ===== Crear y avanzar la partida =====
-export function crearPartida(idPersonaje) {
+export function crearPartida(idPersonaje, mundo = "basurero") {
   const datos = PERSONAJES[idPersonaje];
+  obstaculos = MUNDOS[mundo].obstaculos;
   return {
+    mundo: mundo,          // "basurero" o "fabrica"
     tiempo: 0,             // segundos sobrevividos
     terminada: false,
     proximaRata: 1.5,      // en cuántos segundos aparece la siguiente rata
     siguienteId: 1,        // cada cosa (rata, galleta, proyectil) tiene un número único
     ratasVencidas: 0,
     proximoJefe: PRIMER_JEFE,
-    hienaLlego: false,
+    jefeFinalLlego: false, // la Hiena o el Zorro, según el mundo
     ganada: false,         // true si venció a la Hiena
     nivelesPendientes: 0,  // niveles subidos que aún no han escogido tarjeta
     opciones: null,        // las 3 tarjetas en pantalla (mientras tanto, el juego se pausa)
@@ -204,6 +263,8 @@ export function crearPartida(idPersonaje) {
     comidas: [],           // manzanitas y sanduchitos que curan
     proyectiles: [],
     bombas: [],            // bombas de la Hiena (caen, avisan y explotan)
+    balas: [],             // disparos de torretas y escorpiones
+    laseres: [],           // láseres del Zorro (primero avisan, luego queman)
     objetos: [],           // objetos del poder especial tirados en el mapa
     proximoObjeto: 8,      // en cuántos segundos aparece el siguiente
     cohetes: [],           // bazucazos del dino en el aire
@@ -217,7 +278,7 @@ export function actualizar(partida, entrada, dt) {
   if (partida.terminada || partida.opciones) return; // pausado mientras escoge tarjeta
   partida.tiempo += dt;
   if (entrada.poder) usarPoder(partida);
-  moverJugador(partida.jugador, entrada, dt);
+  moverJugador(partida, entrada, dt);
   aparecerRatas(partida, dt);
   moverEnemigos(partida, dt);
   actualizarPoderes(partida, dt);
@@ -226,6 +287,10 @@ export function actualizar(partida, entrada, dt) {
   moverProyectiles(partida, dt);
   atacarHiena(partida, dt);
   moverBombas(partida, dt);
+  atacarZorro(partida, dt);
+  dispararEnemigos(partida, dt);
+  moverBalas(partida, dt);
+  moverLaseres(partida, dt);
   morder(partida, dt);
   moverGalletas(partida, dt);
   recogerComida(partida, dt);
@@ -234,7 +299,8 @@ export function actualizar(partida, entrada, dt) {
   if (partida.nivelesPendientes > 0 && !partida.terminada) sacarOpciones(partida);
 }
 
-function moverJugador(j, entrada, dt) {
+function moverJugador(partida, entrada, dt) {
+  const j = partida.jugador;
   const largo = Math.sqrt(entrada.dx * entrada.dx + entrada.dz * entrada.dz);
   j.caminando = largo > 0;
   const rapidez = j.velocidad * (j.rapido > 0 ? 1.5 : 1);
@@ -249,6 +315,8 @@ function moverJugador(j, entrada, dt) {
     j.angulo = Math.atan2(entrada.dx, entrada.dz);
   }
 
+  // Las bandas de la Fábrica lo llevan (menos al pato en su ola)
+  if (j.ola <= 0) empujarBandas(partida, j, dt);
   // La basura estorba
   sacarDeObstaculos(j, RADIO_JUGADOR);
 
@@ -283,6 +351,10 @@ function crearEnemigo(partida, tipo, x, z, vida, velocidad) {
     jefe: datos.jefe || false,
     vuela: datos.vuela || false,
     salta: datos.salta || false,
+    ondula: datos.ondula || false,
+    dispara: datos.dispara || false,
+    quieta: datos.quieta || false,
+    recargaDisparo: 1 + Math.random() * 2,
     fase: Math.random() * 6, // para que no todos zigzagueen o salten al mismo tiempo
     enSalto: 0,              // para dibujar el salto del sapo (0 = en el piso, 1 = arriba)
     recargaMordida: 0,  // tiempo para poder volver a morder
@@ -294,18 +366,37 @@ function crearEnemigo(partida, tipo, x, z, vida, velocidad) {
   };
 }
 
-// Qué enemigo sale: al principio solo ratas; desde los 45 s también sapos y desde 1:15 cuervos
-function escogerTipo(t) {
+// Qué enemigo sale: al principio solo ratas; desde los 45 s también sapos y desde 1:15 cuervos.
+// En la Fábrica: robots, luego serpientes y escorpiones.
+function escogerTipo(t, mundo) {
   const r = Math.random();
+  if (mundo === "fabrica") {
+    if (t > 75 && r < 0.2) return "escorpion";
+    if (t > 45 && r < 0.45) return "serpiente";
+    return "robot";
+  }
   if (t > 75 && r < 0.2) return "cuervo";
   if (t > 45 && r < 0.4) return "sapo";
   return "rata";
 }
 
 function aparecerRatas(partida, dt) {
-  // ¡Llega la Hiena!
-  if (!partida.hienaLlego && partida.tiempo >= LLEGA_HIENA) {
-    partida.hienaLlego = true;
+  // ¡Llega el jefe final del mundo! (a los 5:00)
+  if (!partida.jefeFinalLlego && partida.tiempo >= LLEGA_HIENA && partida.mundo === "fabrica") {
+    partida.jefeFinalLlego = true;
+    const angulo = Math.random() * Math.PI * 2;
+    const zorro = crearEnemigo(partida, "zorro",
+      partida.jugador.x + Math.cos(angulo) * 16, partida.jugador.z + Math.sin(angulo) * 16, VIDA_ZORRO, 2.6);
+    zorro.furiosa = false;
+    zorro.recargaLaser = 3;     // segundos para la próxima tanda de láseres
+    zorro.recargaEmbestida = 6; // y para la próxima embestida
+    zorro.recargaTorretas = 9;  // y para poner torretas
+    zorro.embiste = 0;          // > 0 mientras avisa o embiste
+    partida.enemigos.push(zorro);
+    partida.eventos.push({ tipo: "zorro" });
+  }
+  if (!partida.jefeFinalLlego && partida.tiempo >= LLEGA_HIENA) {
+    partida.jefeFinalLlego = true;
     const angulo = Math.random() * Math.PI * 2;
     const hiena = crearEnemigo(partida, "hiena",
       partida.jugador.x + Math.cos(angulo) * 16, partida.jugador.z + Math.sin(angulo) * 16, VIDA_HIENA, 2.3);
@@ -322,9 +413,10 @@ function aparecerRatas(partida, dt) {
     partida.proximoJefe += CADA_JEFE;
     const angulo = Math.random() * Math.PI * 2;
     const vida = 350 + partida.tiempo * 2;
-    partida.enemigos.push(crearEnemigo(partida, "ratota",
+    const tipo = partida.mundo === "fabrica" ? "robotote" : "ratota";
+    partida.enemigos.push(crearEnemigo(partida, tipo,
       partida.jugador.x + Math.cos(angulo) * 16, partida.jugador.z + Math.sin(angulo) * 16, vida, 2.1));
-    partida.eventos.push({ tipo: "jefe" });
+    partida.eventos.push({ tipo: "jefe", quien: tipo });
   }
 
   partida.proximaRata -= dt;
@@ -335,7 +427,7 @@ function aparecerRatas(partida, dt) {
   const t = partida.tiempo;
   partida.proximaRata = Math.max(0.35, 2.5 - t * 0.012);
   // Mientras la Hiena está en el mapa salen menos, para poder concentrarse en esquivar
-  if (partida.enemigos.some((e) => e.tipo === "hiena")) partida.proximaRata *= 1.8;
+  if (partida.enemigos.some((e) => e.tipo === "hiena" || e.tipo === "zorro")) partida.proximaRata *= 1.8;
   const cuantas = t > 240 ? 3 : t > 120 ? 2 : 1;
 
   for (let i = 0; i < cuantas; i++) {
@@ -346,7 +438,7 @@ function aparecerRatas(partida, dt) {
     // Después de los 3 minutos se ponen bravas de verdad: más resistentes y casi tan rápidas como uno
     const vida = 15 + t * 0.12 + Math.max(0, t - 180) * 0.2;
     const velocidad = 1.8 + Math.min(t * 0.006, 1.2) + Math.min(Math.max(0, t - 180) * 0.008, 1.6) + Math.random() * 0.3;
-    const tipo = escogerTipo(t);
+    const tipo = escogerTipo(t, partida.mundo);
     const datos = ENEMIGOS[tipo];
     partida.enemigos.push(crearEnemigo(partida, tipo,
       partida.jugador.x + Math.cos(angulo) * lejos, partida.jugador.z + Math.sin(angulo) * lejos,
@@ -376,6 +468,32 @@ function moverEnemigos(partida, dt) {
       if (lejos < 5) rapidez *= 0.3;
       e.riendo = Math.max(0, e.riendo - dt);
     }
+    if (e.tipo === "zorro" && e.embiste > 0) {
+      // Embestida: primero se queda quieto apuntando, luego sale disparado en línea recta
+      e.embiste -= dt;
+      if (e.embiste <= 0) e.dano = ENEMIGOS.zorro.dano;
+      if (e.embiste > EMBESTIDA.dura) rapidez = 0;
+      else rapidez = EMBESTIDA.rapidez;
+      haciaX = e.embisteX;
+      haciaZ = e.embisteZ;
+    } else if (e.tipo === "zorro" && lejos < 6) {
+      rapidez *= 0.4; // le gusta mantener la distancia
+    }
+    if (e.quieta) rapidez = 0;                 // las torretas no se mueven
+    if (e.dispara && !e.quieta && lejos < 7) {
+      // El escorpión se queda lejos y desde ahí escupe
+      haciaX = -haciaX * 0.5;
+      haciaZ = -haciaZ * 0.5;
+    }
+    if (e.ondula) {
+      // La serpiente avanza haciendo eses
+      const lado = Math.sin(e.fase * 6) * 1.1;
+      haciaX += -dz / lejos * lado;
+      haciaZ += dx / lejos * lado;
+      const largo = Math.sqrt(haciaX * haciaX + haciaZ * haciaZ);
+      haciaX /= largo;
+      haciaZ /= largo;
+    }
     if (e.salta) {
       // El sapo salta 0.45 s (rapidito) y descansa 0.55 s
       const ciclo = e.fase % 1;
@@ -395,7 +513,9 @@ function moverEnemigos(partida, dt) {
 
     e.x += haciaX * rapidez * dt;
     e.z += haciaZ * rapidez * dt;
-    e.angulo = Math.atan2(dx, dz);
+    e.angulo = e.tipo === "zorro" && e.embiste > 0 ? Math.atan2(e.embisteX, e.embisteZ)
+             : e.ondula ? Math.atan2(haciaX, haciaZ) : Math.atan2(dx, dz);
+    if (!e.vuela && !e.jefe && !e.quieta) empujarBandas(partida, e, dt);
     e.lenta = Math.max(0, e.lenta - dt);
     e.aturdida = Math.max(0, e.aturdida - dt);
     e.huye = Math.max(0, e.huye - dt);
@@ -435,8 +555,8 @@ function danar(partida, e, cantidad) {
   e.golpeada = 0.15;
   if (e.vida <= 0) {
     partida.ratasVencidas++;
-    if (e.tipo === "hiena") {
-      // ¡Ganó el Basurero!
+    if (e.tipo === "hiena" || e.tipo === "zorro") {
+      // ¡Ganó el mundo!
       partida.ganada = true;
       partida.terminada = true;
       partida.eventos.push({ tipo: "victoria" });
@@ -450,7 +570,7 @@ function danar(partida, e, cantidad) {
                               z: e.z + Math.sin(angulo) * lejos, regada: false, edad: 0 });
     }
     // La Ratota suelta un objeto del poder especial
-    if (e.tipo === "ratota") soltarObjeto(partida, e.x + 1, e.z);
+    if (e.tipo === "ratota" || e.tipo === "robotote") soltarObjeto(partida, e.x + 1, e.z);
     // A veces suelta comidita (la Ratota siempre)
     if (e.jefe || Math.random() < PROB_COMIDA) {
       partida.comidas.push({ id: partida.siguienteId++, tipo: Math.random() < 0.5 ? "manzana" : "sanduche",
@@ -633,7 +753,7 @@ function moverProyectiles(partida, dt) {
 
     // La basura del mapa también detiene los proyectiles
     if (p.tipo !== "dorado") { // el dorado pasa por encima de la basura
-      for (const o of OBSTACULOS) {
+      for (const o of obstaculos) {
         if (distancia(p, o) < o.radio + RADIO_PROYECTIL) p.vida = 0;
       }
     }
@@ -751,11 +871,149 @@ function moverBombas(partida, dt) {
   }
 }
 
+// ===== Ataques del Zorro Mecánico =====
+function atacarZorro(partida, dt) {
+  const z = partida.enemigos.find((e) => e.tipo === "zorro" && e.vida > 0);
+  if (!z) return;
+  const j = partida.jugador;
+
+  if (!z.furiosa && z.vida < z.vidaMax / 2) {
+    z.furiosa = true;
+    partida.eventos.push({ tipo: "furia", quien: "zorro" });
+  }
+  if (z.embiste > 0) return; // mientras embiste no hace nada más
+
+  // Láseres: salen del zorro en abanico hacia el jugador
+  z.recargaLaser -= dt;
+  if (z.recargaLaser <= 0) {
+    z.recargaLaser = z.furiosa ? 4 : 6;
+    const cuantos = z.furiosa ? 5 : 3;
+    const hacia = Math.atan2(j.x - z.x, j.z - z.z);
+    for (let i = 0; i < cuantos; i++) {
+      const angulo = hacia + (i - (cuantos - 1) / 2) * 0.35;
+      partida.laseres.push({ id: partida.siguienteId++, x: z.x, z: z.z, angulo: angulo,
+                             aviso: LASER.aviso, dura: LASER.dura, golpeo: false });
+    }
+    partida.eventos.push({ tipo: "laserAviso" });
+  }
+
+  // Embestida: avisa con una línea en el piso y sale corriendo en línea recta
+  z.recargaEmbestida -= dt;
+  if (z.recargaEmbestida <= 0) {
+    z.recargaEmbestida = z.furiosa ? 5 : 7;
+    const dx = j.x - z.x, dz = j.z - z.z;
+    const lejos = Math.sqrt(dx * dx + dz * dz) || 1;
+    z.embisteX = dx / lejos;
+    z.embisteZ = dz / lejos;
+    z.embiste = EMBESTIDA.aviso + EMBESTIDA.dura;
+    z.dano = EMBESTIDA.dano;
+    partida.eventos.push({ tipo: "embestida" });
+  }
+
+  // Torretas: pone dos cerca del jugador
+  z.recargaTorretas -= dt;
+  if (z.recargaTorretas <= 0) {
+    z.recargaTorretas = z.furiosa ? 10 : 13;
+    for (let i = 0; i < 2; i++) {
+      const angulo = Math.random() * Math.PI * 2;
+      const t = crearEnemigo(partida, "torreta", j.x + Math.cos(angulo) * 7, j.z + Math.sin(angulo) * 7,
+                             60 + partida.tiempo * 0.05, 0);
+      t.recargaDisparo = 1.5;
+      t.vence = 12; // se apaga sola a los 12 segundos
+      sacarDeObstaculos(t, t.radio);
+      partida.enemigos.push(t);
+    }
+    partida.eventos.push({ tipo: "torretas", x: j.x, z: j.z });
+  }
+}
+
+// Torretas y escorpiones disparan bolitas hacia el jugador
+function dispararEnemigos(partida, dt) {
+  const j = partida.jugador;
+  for (const e of partida.enemigos) {
+    if (!e.dispara && !e.quieta) continue;
+    if (e.vence !== undefined) {
+      e.vence -= dt;
+      if (e.vence <= 0) { e.vida = 0; partida.eventos.push({ tipo: "vencida", x: e.x, z: e.z, enemigo: e.tipo }); continue; }
+    }
+    e.recargaDisparo -= dt;
+    if (e.recargaDisparo > 0 || e.aturdida > 0 || e.huye > 0) continue;
+    const dx = j.x - e.x, dz = j.z - e.z;
+    const lejos = Math.sqrt(dx * dx + dz * dz) || 1;
+    if (lejos > 12) continue;
+    e.recargaDisparo = e.quieta ? 1.5 : 3;
+    partida.balas.push({ id: partida.siguienteId++, tipo: e.quieta ? "bala" : "veneno", x: e.x, z: e.z,
+                         vx: (dx / lejos) * BALA.rapidez, vz: (dz / lejos) * BALA.rapidez, vida: 2 });
+    partida.eventos.push({ tipo: "disparoEnemigo", quien: e.tipo });
+  }
+}
+
+function moverBalas(partida, dt) {
+  const j = partida.jugador;
+  for (const b of partida.balas) {
+    b.x += b.vx * dt;
+    b.z += b.vz * dt;
+    b.vida -= dt;
+    for (const o of obstaculos) {
+      if (distancia(b, o) < o.radio + 0.15) b.vida = 0;
+    }
+    // La cúpula del mapache las devuelve
+    if (j.cupula > 0 && distancia(j, b) < RADIO_CUPULA) {
+      b.vx = -b.vx;
+      b.vz = -b.vz;
+      b.devuelta = true;
+    }
+    if (b.devuelta) {
+      for (const e of partida.enemigos) {
+        if (b.vida > 0 && distancia(b, e) < e.radio + 0.2) { danar(partida, e, 20); b.vida = 0; }
+      }
+    } else if (b.vida > 0 && distancia(j, b) < RADIO_JUGADOR + 0.15) {
+      b.vida = 0;
+      if (!intocable(j)) golpearJugador(partida, BALA.dano);
+    }
+  }
+  partida.balas = partida.balas.filter((b) => b.vida > 0);
+}
+
+function moverLaseres(partida, dt) {
+  const j = partida.jugador;
+  for (const l of partida.laseres) {
+    if (l.aviso > 0) { // todavía es una rayita de aviso
+      l.aviso -= dt;
+      if (l.aviso <= 0) partida.eventos.push({ tipo: "laser" });
+      continue;
+    }
+    l.dura -= dt;
+    // ¿El jugador está sobre la línea del láser?
+    const dx = j.x - l.x, dz = j.z - l.z;
+    const aLoLargo = dx * Math.sin(l.angulo) + dz * Math.cos(l.angulo);
+    const deLado = Math.abs(dx * Math.cos(l.angulo) - dz * Math.sin(l.angulo));
+    if (!l.golpeo && aLoLargo > 0 && aLoLargo < LASER.largo && deLado < LASER.ancho / 2 + RADIO_JUGADOR * 0.6) {
+      l.golpeo = true;
+      if (!intocable(j)) golpearJugador(partida, LASER.dano);
+    }
+  }
+  partida.laseres = partida.laseres.filter((l) => l.aviso > 0 || l.dura > 0);
+}
+
+// Daño que no es mordida (láseres, balas): quita vida y riega galletas
+function golpearJugador(partida, cantidad) {
+  const j = partida.jugador;
+  j.vida -= cantidad;
+  if (j.golpeado <= 0 && j.galletas > 0) regarGalletas(partida, Math.min(3, j.galletas));
+  j.golpeado = 0.4;
+  partida.eventos.push({ tipo: "mordida", x: j.x, z: j.z });
+  if (j.vida <= 0) {
+    j.vida = 0;
+    partida.terminada = true;
+  }
+}
+
 // ===== Mordidas: quitan vida y riegan galletas =====
 function morder(partida, dt) {
   const j = partida.jugador;
   for (const e of partida.enemigos) {
-    if (e.vida <= 0 || e.recargaMordida > 0 || e.aturdida > 0 || intocable(j)) continue;
+    if (e.vida <= 0 || e.recargaMordida > 0 || e.aturdida > 0 || e.dano <= 0 || intocable(j)) continue;
     if (distancia(j, e) < RADIO_JUGADOR + e.radio) {
       j.vida -= e.dano;
       e.recargaMordida = 1;
@@ -812,7 +1070,8 @@ function moverGalletas(partida, dt) {
       }
     }
   }
-  partida.galletas = partida.galletas.filter((g) => !g.recogida && !(g.regada && g.edad > 6));
+  // Las regadas duran 6 s; las que quedaron muy lejos (fuera de la pantalla) se borran para que no pese
+  partida.galletas = partida.galletas.filter((g) => !g.recogida && !(g.regada && g.edad > 6) && distancia(j, g) < 40);
 }
 
 // ===== Comidita: cura al tocarla (el imán no la atrae, toca ir por ella) =====
@@ -1034,6 +1293,7 @@ export function describirMejora(j, id) {
 function sacarOpciones(partida) {
   const j = partida.jugador;
   const lista = disponibles(j);
+  if (lista.length === 0) lista.push("curita"); // ya tiene todo al máximo: siempre queda la curita
   // Mezcla la lista y toma 3
   for (let i = lista.length - 1; i > 0; i--) {
     const k = Math.floor(Math.random() * (i + 1));

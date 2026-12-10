@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Animal Survivors</title>
-<meta name="claude:search" content="Juego web 3D tipo survivor con animalitos estilo chibi. Se escoge entre panda, gato, pingüino, capibara, mapache, pug, pato o dinosaurio y se sobrevive a hordas de ratas en un basurero, moviéndose con WASD o flechas, o con un joystick táctil en el celular. Hay ratas, sapos que saltan y cuervos que vuelan, y suena una musiquita alegre. Al subir de nivel se escoge una de tres tarjetas de mejora, a los 2:00 llega la Ratota, un mini jefe con corona, y a los 5:00 la Hiena, la jefa final que lanza bombas y fabrica robots; si la vences ganas el Basurero. Cada animalito ataca solo (bambúes, arañazos, balones, basura, burbujas, aura, ladridos o fuego), las ratas sueltan galletas y al recogerlas se sube de nivel. Muestra la vida, el nivel, el tiempo sobrevivido y el récord. Hecho con Three.js, parecido a Vampire Survivors o Survivor.io.">
+<meta name="claude:search" content="Juego web 3D tipo survivor con animalitos estilo chibi. Se escoge entre panda, gato, pingüino, capibara, mapache, pug, pato o dinosaurio y se sobrevive a hordas de ratas en un basurero, moviéndose con WASD o flechas, o con un joystick táctil en el celular. Hay ratas, sapos que saltan y cuervos que vuelan, y suena una musiquita alegre. Al subir de nivel se escoge una de tres tarjetas de mejora, a los 2:00 llega la Ratota, un mini jefe con corona, y a los 5:00 la Hiena, la jefa final que lanza bombas y fabrica robots; si la vences ganas el Basurero. En el Mundo 2, La Fábrica, hay bandas transportadoras, robots, serpientes y escorpiones, el Robotote con sombrero de copa y el Zorro Mecánico, que lanza láseres, embiste y pone torretas. Cada animalito ataca solo (bambúes, arañazos, balones, basura, burbujas, aura, ladridos o fuego), las ratas sueltan galletas y al recogerlas se sube de nivel. Muestra la vida, el nivel, el tiempo sobrevivido y el récord. Hecho con Three.js, parecido a Vampire Survivors o Survivor.io.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -44,6 +44,9 @@
   .tarjetas button { font-size: 15px; padding: 6px 4px; box-shadow: 0 3px 0 var(--tinta); }
   .tarjetas button.elegida { background: #ffe2a8; }
   #btnJugar { width: 100%; font-size: 22px; }
+  .mundos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .mundos button { font-size: 16px; padding: 4px 8px; box-shadow: 0 3px 0 var(--tinta); }
+  .mundos button.elegida { background: #bfe3ff; }
   .ayuda { margin: 8px 0 0; text-align: center; font-size: 14px; }
   /* Celular acostado: todo más compacto para que se vea el personaje */
   @media (max-height: 500px) {
@@ -57,6 +60,8 @@
     .tarjetas { gap: 6px; margin-bottom: 8px; }
     .tarjetas button { min-height: 36px; font-size: 13px; padding: 2px; }
     #btnJugar { min-height: 42px; font-size: 18px; }
+    .mundos { gap: 6px; margin-bottom: 8px; }
+    .mundos button { min-height: 34px; font-size: 13px; }
     .ayuda { display: none; }
   }
   @media (max-width: 760px) { .tarjetas { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -64,7 +69,7 @@
 <div id="seleccion">
   <div class="titulo">
     <h1>Animal Survivors</h1>
-    <p>Mundo 1 · El Basurero</p>
+    <p id="tituloMundo">Mundo 1 · El Basurero</p>
   </div>
   <div class="panel-abajo">
     <div class="ficha">
@@ -72,6 +77,10 @@
       <span id="fichaDatos">Tanque · Vida 150 · Velocidad 4</span>
     </div>
     <div class="tarjetas" id="tarjetas"></div>
+    <div class="mundos" id="mundos">
+      <button data-mundo="basurero">Mundo 1 · El Basurero</button>
+      <button data-mundo="fabrica">Mundo 2 · La Fábrica</button>
+    </div>
     <button id="btnJugar" class="principal">¡A jugar!</button>
     <p class="ayuda">Computador: WASD o flechas · E: poder especial · Esc: pausa · M: sonido · Celular: arrastra el dedo</p>
   </div>

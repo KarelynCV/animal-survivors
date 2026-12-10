@@ -2,10 +2,11 @@
 // Une todo: dibuja el mundo y los personajes, lee el teclado y le pide a la lógica
 // que avance la partida. La lógica decide; este archivo solo muestra lo que pasa.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
-import { crearPersonaje, crearRata, crearSapo, crearCuervo, crearHiena, crearRobot, animarPersonaje, animarRata, animarSapo, animarCuervo, animarHiena, animarRobot, toon, pieza, esfera } from "./personajes.js";
-import { PERSONAJES, PODERES, OBJETOS_PARA_PODER, RADIO_CUPULA, OBSTACULOS, BOMBA_RADIO, crearPartida, actualizar, galletasParaSubir, ataqueDe, elegirMejora } from "./logica.js";
+import { crearPersonaje, crearRata, crearSapo, crearCuervo, crearHiena, crearRobot, animarPersonaje, animarRata, animarSapo, animarCuervo, animarHiena, animarRobot, toon, pieza, esfera, figura, contorno } from "./personajes.js";
+import { crearZorro, animarZorro, crearSerpiente, animarSerpiente, crearEscorpion, animarEscorpion, crearTorreta, animarTorreta, crearRobotote } from "./personajes.js";
+import { PERSONAJES, PODERES, OBJETOS_PARA_PODER, RADIO_CUPULA, MUNDOS, LASER, EMBESTIDA, BOMBA_RADIO, crearPartida, actualizar, galletasParaSubir, ataqueDe, elegirMejora } from "./logica.js";
 import { iniciarSonido, sonar, empezarMusica, pararMusica, alternarSilencio, estaSilenciado } from "./sonido.js";
-import { crearGalleta, crearComida, crearBomba, crearProyectil, crearBambuOrbita, crearAura, crearObjetoPoder, crearCohete, crearCupula, crearOla, crearEstrellas, crearMarca, iniciarEfectos, mostrarEvento, actualizarEfectos, limpiarEfectos } from "./efectos.js";
+import { crearGalleta, crearComida, crearBomba, crearProyectil, crearBambuOrbita, crearAura, crearObjetoPoder, crearCohete, crearCupula, crearOla, crearEstrellas, crearMarca, crearBala, crearLaser, crearAvisoEmbestida, iniciarEfectos, mostrarEvento, actualizarEfectos, limpiarEfectos } from "./efectos.js";
 
 // ===== Escena, cámara y renderizador =====
 const escena = new THREE.Scene();
@@ -15,15 +16,15 @@ escena.fog = new THREE.Fog(0xf4e6c8, 22, 55);
 const camara = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 200);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // más de 1.5 casi no se nota y pesa mucho
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.prepend(renderer.domElement);
 
 escena.add(new THREE.HemisphereLight(0xfff6e5, 0xb59a6a, 1.3));
 const sol = new THREE.DirectionalLight(0xffffff, 2);
 sol.castShadow = true;
-sol.shadow.mapSize.set(2048, 2048);
+sol.shadow.mapSize.set(1024, 1024);
 sol.shadow.camera.left = -18;
 sol.shadow.camera.right = 18;
 sol.shadow.camera.top = 18;
@@ -31,11 +32,27 @@ sol.shadow.camera.bottom = -18;
 escena.add(sol, sol.target);
 iniciarEfectos(escena);
 
-// ===== El Basurero =====
-const piso = new THREE.Mesh(new THREE.CircleGeometry(100, 64), toon(0xc9b48a, true));
+// ===== Los mundos: el piso es el mismo; lo demás va en un grupo por mundo =====
+const matPiso = toon(0xc9b48a, true);
+const piso = new THREE.Mesh(figura(THREE.CircleGeometry, 100, 64), matPiso);
 piso.rotation.x = -Math.PI / 2;
 piso.receiveShadow = true;
 escena.add(piso);
+const mapas = { basurero: new THREE.Group(), fabrica: new THREE.Group() };
+escena.add(mapas.basurero, mapas.fabrica);
+const COLORES_MUNDO = {
+  basurero: { piso: 0xc9b48a, cielo: 0xf4e6c8 },
+  fabrica:  { piso: 0xa9b0b8, cielo: 0xdfe5ea }
+};
+function ponerMundo(mundo) {
+  mapas.basurero.visible = mundo === "basurero";
+  mapas.fabrica.visible = mundo === "fabrica";
+  matPiso.color.setHex(COLORES_MUNDO[mundo].piso);
+  escena.background.setHex(COLORES_MUNDO[mundo].cielo);
+  escena.fog.color.setHex(COLORES_MUNDO[mundo].cielo);
+}
+
+// ===== El Basurero =====
 
 // Un número "al azar" que siempre da lo mismo, para que las manchas no cambien cada vez
 let semilla = 7;
@@ -46,11 +63,11 @@ function azar() {
 
 // Manchas de tierra más oscura
 for (let i = 0; i < 60; i++) {
-  const mancha = new THREE.Mesh(new THREE.CircleGeometry(1 + azar() * 3, 20), toon(0xb8a074, true));
+  const mancha = new THREE.Mesh(figura(THREE.CircleGeometry, 1 + azar() * 3, 20), toon(0xb8a074, true));
   mancha.rotation.x = -Math.PI / 2;
   mancha.position.set((azar() - 0.5) * 180, 0.01, (azar() - 0.5) * 180);
   mancha.receiveShadow = true;
-  escena.add(mancha);
+  mapas.basurero.add(mancha);
 }
 
 const matBasura = {
@@ -64,7 +81,7 @@ const matBasura = {
 
 function llanta(x, z) {
   const grupo = new THREE.Group();
-  const malla = pieza(new THREE.TorusGeometry(0.55, 0.25, 12, 24), matBasura.llanta, 0, 0.25, 0, 1, 1, 1, true);
+  const malla = pieza(figura(THREE.TorusGeometry, 0.55, 0.25, 12, 24), matBasura.llanta, 0, 0.25, 0, 1, 1, 1, true);
   malla.rotation.x = Math.PI / 2; // acostada en el piso
   grupo.add(malla);
   grupo.position.set(x, 0, z);
@@ -78,15 +95,15 @@ function bolsa(x, z) {
   return grupo;
 }
 function caja(x, z) {
-  return pieza(new THREE.BoxGeometry(1, 0.8, 1), matBasura.caja, x, 0.4, z, 1, 1, 1, true);
+  return pieza(figura(THREE.BoxGeometry, 1, 0.8, 1), matBasura.caja, x, 0.4, z, 1, 1, 1, true);
 }
 function lata(x, z, variante) {
   const grupo = new THREE.Group();
   const color = matBasura.latas[variante];
-  const cuerpo = pieza(new THREE.CylinderGeometry(0.22, 0.22, 0.6, 16), color, 0, 0.22, 0, 1, 1, 1, true);
+  const cuerpo = pieza(figura(THREE.CylinderGeometry, 0.22, 0.22, 0.6, 16), color, 0, 0.22, 0, 1, 1, 1, true);
   cuerpo.rotation.z = Math.PI / 2; // acostada
   grupo.add(cuerpo);
-  const tapa = pieza(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 16), matBasura.tapaLata, 0.31, 0.22, 0);
+  const tapa = pieza(figura(THREE.CylinderGeometry, 0.2, 0.2, 0.02, 16), matBasura.tapaLata, 0.31, 0.22, 0);
   tapa.rotation.z = Math.PI / 2;
   grupo.add(tapa);
   grupo.position.set(x, 0, z);
@@ -95,10 +112,105 @@ function lata(x, z, variante) {
 
 // La lógica dice dónde está cada cosa; aquí solo se dibuja
 const dibujarBasura = { llanta, bolsa, caja, lata };
-for (const o of OBSTACULOS) {
+for (const o of MUNDOS.basurero.obstaculos) {
   const objeto = dibujarBasura[o.tipo](o.x, o.z, o.variante);
   objeto.rotation.y = o.giro;
-  escena.add(objeto);
+  mapas.basurero.add(objeto);
+}
+
+// ===== La Fábrica =====
+const bandasDibujadas = []; // texturas de las bandas, para moverlas
+const matFabrica = {
+  placa: toon(0x969da6, true),
+  barriles: [toon(0xe5533d, true), toon(0x3d8fe0, true), toon(0xf5c13d, true)],
+  aro: toon(0x4a5058),
+  cajon: toon(0x7d8792, true),
+  marco: toon(0x5f6873),
+  tubo: toon(0xaab4be, true),
+  valvula: toon(0xf08a3c, true),
+  rodillo: toon(0x3b3f45)
+};
+// Placas de metal en el piso
+for (let i = 0; i < 70; i++) {
+  const lado = 2 + azar() * 3;
+  const placa = new THREE.Mesh(figura(THREE.PlaneGeometry, lado, lado), matFabrica.placa);
+  placa.rotation.x = -Math.PI / 2;
+  placa.position.set((azar() - 0.5) * 180, 0.01, (azar() - 0.5) * 180);
+  placa.receiveShadow = true;
+  mapas.fabrica.add(placa);
+}
+function barril(x, z, variante) {
+  const grupo = new THREE.Group();
+  grupo.add(pieza(figura(THREE.CylinderGeometry, 0.5, 0.5, 1.1, 20), matFabrica.barriles[variante], 0, 0.55, 0, 1, 1, 1, true));
+  for (const y of [0.3, 0.8]) grupo.add(pieza(figura(THREE.CylinderGeometry, 0.52, 0.52, 0.06, 20), matFabrica.aro, 0, y, 0));
+  grupo.position.set(x, 0, z);
+  return grupo;
+}
+function cajon(x, z) {
+  const grupo = new THREE.Group();
+  grupo.add(pieza(figura(THREE.BoxGeometry, 1.3, 1.1, 1.3), matFabrica.marco, 0, 0.55, 0, 1, 1, 1, true));
+  grupo.add(pieza(figura(THREE.BoxGeometry, 1.05, 0.85, 1.36), matFabrica.cajon, 0, 0.55, 0));
+  grupo.add(pieza(figura(THREE.BoxGeometry, 1.36, 0.85, 1.05), matFabrica.cajon, 0, 0.55, 0));
+  grupo.position.set(x, 0, z);
+  return grupo;
+}
+function tubo(x, z) {
+  const grupo = new THREE.Group();
+  grupo.add(pieza(figura(THREE.CylinderGeometry, 0.4, 0.4, 2.4, 16), matFabrica.tubo, 0, 1.2, 0, 1, 1, 1, true));
+  grupo.add(pieza(figura(THREE.CylinderGeometry, 0.5, 0.5, 0.15, 16), matFabrica.marco, 0, 2.4, 0, 1, 1, 1, true));
+  const valvula = pieza(figura(THREE.TorusGeometry, 0.22, 0.05, 8, 16), matFabrica.valvula, 0, 1.3, 0.5, 1, 1, 1, true);
+  grupo.add(valvula);
+  grupo.position.set(x, 0, z);
+  return grupo;
+}
+const dibujarFabrica = { barril, cajon, tubo };
+for (const o of MUNDOS.fabrica.obstaculos) {
+  const objeto = dibujarFabrica[o.tipo](o.x, o.z, o.variante);
+  objeto.rotation.y = o.giro;
+  mapas.fabrica.add(objeto);
+}
+// Bandas transportadoras: las flechas amarillas se mueven hacia donde empuja la banda
+const lienzoBanda = document.createElement("canvas");
+lienzoBanda.width = 64;
+lienzoBanda.height = 64;
+const pincel = lienzoBanda.getContext("2d");
+pincel.fillStyle = "#3b3f45";
+pincel.fillRect(0, 0, 64, 64);
+pincel.strokeStyle = "#f5c13d";
+pincel.lineWidth = 8;
+pincel.beginPath();
+pincel.moveTo(12, 44); pincel.lineTo(32, 20); pincel.lineTo(52, 44); // flecha hacia arriba
+pincel.stroke();
+const texturaBanda = new THREE.CanvasTexture(lienzoBanda);
+texturaBanda.colorSpace = THREE.SRGBColorSpace;
+texturaBanda.wrapS = texturaBanda.wrapT = THREE.RepeatWrapping;
+for (const b of MUNDOS.fabrica.bandas) {
+  const grupo = new THREE.Group();
+  const textura = texturaBanda.clone(); // misma imagen, pero cada una con su repetición
+  textura.repeat.set(1, b.largo / b.ancho);
+  textura.needsUpdate = true;
+  const cinta = new THREE.Mesh(figura(THREE.PlaneGeometry, b.ancho, b.largo), new THREE.MeshToonMaterial({ map: textura }));
+  cinta.rotation.x = -Math.PI / 2;
+  cinta.position.y = 0.04;
+  cinta.receiveShadow = true;
+  grupo.add(cinta);
+  for (const lado of [-1, 1]) {
+    const rodillo = pieza(figura(THREE.CylinderGeometry, 0.15, 0.15, b.ancho + 0.2, 12), matFabrica.rodillo, 0, 0.1, lado * b.largo / 2, 1, 1, 1, true);
+    rodillo.rotation.z = Math.PI / 2;
+    grupo.add(rodillo);
+  }
+  grupo.position.set(b.x, 0, b.z);
+  grupo.rotation.y = Math.atan2(-b.dirX, -b.dirZ); // las flechas apuntan hacia donde empuja
+  mapas.fabrica.add(grupo);
+  bandasDibujadas.push(textura);
+}
+
+// Los mapas no se mueven: se calcula su posición una vez y no en cada cuadro
+for (const mapa of Object.values(mapas)) {
+  mapa.traverse((cosa) => {
+    cosa.updateMatrix();
+    cosa.matrixAutoUpdate = false;
+  });
 }
 
 // ===== Personajes (se crean una sola vez y se reutilizan) =====
@@ -111,6 +223,7 @@ function modeloDe(id) {
 // ===== Estado de la pantalla =====
 let modo = "seleccion";        // "seleccion", "jugando", "pausa" o "fin"
 let elegido = "panda";
+let mundoElegido = "basurero";
 let partida = null;
 let modeloJugador = null;
 const modelosEnemigos = new Map(); // id del enemigo -> su modelo 3D
@@ -123,6 +236,11 @@ const bambues = []; // se crean según cuántos tenga (con la tarjeta "Otro bamb
 let aura = null;
 // Poderes especiales: objetos en el mapa, cohetes del dino y efectos que se prenden y apagan
 const modelosObjetos = new Map();
+const modelosBalas = new Map();
+const modelosLaseres = new Map();
+const avisoEmbestida = crearAvisoEmbestida(EMBESTIDA.rapidez * EMBESTIDA.dura);
+avisoEmbestida.visible = false;
+escena.add(avisoEmbestida);
 const modelosCohetes = new Map();
 const cupula = crearCupula(RADIO_CUPULA);
 const ola = crearOla();
@@ -134,11 +252,15 @@ for (const cosa of [cupula, ola, marca]) {
 let pedirPoder = false; // se pidió el poder con la E o con el botón
 
 // ===== Récord (se guarda solo en este navegador) =====
+// Cada mundo tiene su propio récord
+function claveRecord() {
+  return mundoElegido === "fabrica" ? "animalSurvivorsRecordFabrica" : "animalSurvivorsRecord";
+}
 function leerRecord() {
-  try { return Number(localStorage.getItem("animalSurvivorsRecord")) || 0; } catch { return 0; }
+  try { return Number(localStorage.getItem(claveRecord())) || 0; } catch { return 0; }
 }
 function guardarRecord(segundos) {
-  try { localStorage.setItem("animalSurvivorsRecord", String(segundos)); } catch { /* sin almacenamiento */ }
+  try { localStorage.setItem(claveRecord(), String(segundos)); } catch { /* sin almacenamiento */ }
 }
 function formatoTiempo(segundos) {
   const s = Math.floor(segundos);
@@ -154,6 +276,15 @@ for (const id of Object.keys(PERSONAJES)) {
   boton.dataset.id = id;
   boton.addEventListener("click", () => elegirPersonaje(id));
   contenedorTarjetas.appendChild(boton);
+}
+
+// Botones de mundo
+for (const b of $("mundos").children) b.addEventListener("click", () => elegirMundo(b.dataset.mundo));
+function elegirMundo(mundo) {
+  mundoElegido = mundo;
+  ponerMundo(mundo);
+  $("tituloMundo").textContent = mundo === "fabrica" ? "Mundo 2 · La Fábrica" : "Mundo 1 · El Basurero";
+  for (const b of $("mundos").children) b.classList.toggle("elegida", b.dataset.mundo === mundo);
 }
 
 function elegirPersonaje(id) {
@@ -183,6 +314,7 @@ function mostrarSeleccion() {
   $("hud").classList.add("oculto");
   $("fin").classList.add("oculto");
   elegirPersonaje(elegido);
+  elegirMundo(mundoElegido);
 }
 
 // ===== Empezar y terminar partidas =====
@@ -190,7 +322,7 @@ function empezarPartida() {
   iniciarSonido();
   empezarMusica();
   limpiarEnemigos();
-  partida = crearPartida(elegido);
+  partida = crearPartida(elegido, mundoElegido);
   pedirPoder = false;
   // Aura alrededor de la capibara (los bambúes del panda se crean al dibujar)
   aura = null;
@@ -232,14 +364,15 @@ function terminarPartida() {
   const nuevoRecord = partida.tiempo > record;
   if (nuevoRecord) guardarRecord(partida.tiempo);
   $("finTiempo").textContent = formatoTiempo(partida.tiempo);
+  const enFabrica = partida.mundo === "fabrica";
   if (partida.ganada) {
-    try { localStorage.setItem("animalSurvivorsBasurero", "1"); } catch { /* sin almacenamiento */ }
+    try { localStorage.setItem(enFabrica ? "animalSurvivorsFabrica" : "animalSurvivorsBasurero", "1"); } catch { /* sin almacenamiento */ }
   }
-  $("finTitulo").textContent = partida.ganada ? "¡Venciste a la Hiena!" : "¡Te alcanzaron!";
+  $("finTitulo").textContent = !partida.ganada ? "¡Te alcanzaron!" : enFabrica ? "¡Venciste al Zorro!" : "¡Venciste a la Hiena!";
   $("tarjetaFin").classList.toggle("victoria", partida.ganada);
-  $("finDatos").textContent = `Ratas vencidas: ${partida.ratasVencidas} · Nivel ${partida.jugador.nivel}`;
+  $("finDatos").textContent = `${enFabrica ? "Enemigos vencidos" : "Ratas vencidas"}: ${partida.ratasVencidas} · Nivel ${partida.jugador.nivel}`;
   $("finRecord").textContent = partida.ganada
-    ? "¡Ganaste el Mundo 1: El Basurero!"
+    ? (enFabrica ? "¡Ganaste el Mundo 2: La Fábrica!" : "¡Ganaste el Mundo 1: El Basurero!")
     : nuevoRecord ? "¡Nuevo récord!" : "Récord: " + formatoTiempo(record);
   $("fin").classList.remove("oculto");
   $("btnOtraVez").focus();
@@ -260,6 +393,11 @@ function limpiarEnemigos() {
   modelosObjetos.clear();
   for (const m of modelosCohetes.values()) escena.remove(m);
   modelosCohetes.clear();
+  for (const m of modelosBalas.values()) escena.remove(m);
+  modelosBalas.clear();
+  for (const m of modelosLaseres.values()) escena.remove(m);
+  modelosLaseres.clear();
+  avisoEmbestida.visible = false;
   for (const cosa of [cupula, ola, marca]) cosa.visible = false;
   if (modeloJugador) modeloJugador.raiz.position.y = 0;
   for (const b of bambues) escena.remove(b);
@@ -420,8 +558,10 @@ function dibujarPartida(dt, tiempo) {
     vivos.add(e.id);
     let m = modelosEnemigos.get(e.id);
     if (!m) {
-      const crear = { sapo: crearSapo, cuervo: crearCuervo, hiena: crearHiena, robot: crearRobot }[e.tipo];
+      const crear = { sapo: crearSapo, cuervo: crearCuervo, hiena: crearHiena, robot: crearRobot, zorro: crearZorro,
+                      serpiente: crearSerpiente, escorpion: crearEscorpion, torreta: crearTorreta, robotote: crearRobotote }[e.tipo];
       m = crear ? crear() : crearRata(e.jefe);
+      if (!e.jefe) sinSombra(m.raiz); // solo los jefes hacen sombra: son muchos enemigos
       modelosEnemigos.set(e.id, m);
       escena.add(m.raiz);
     }
@@ -430,11 +570,16 @@ function dibujarPartida(dt, tiempo) {
     if (e.tipo === "sapo") animarSapo(m, e.enSalto);
     else if (e.tipo === "cuervo") animarCuervo(m, tiempo);
     else if (e.tipo === "hiena") animarHiena(m, dt, tiempo, e.riendo);
-    else if (e.tipo === "robot") animarRobot(m, tiempo);
+    else if (e.tipo === "robot" || e.tipo === "robotote") animarRobot(m, tiempo);
+    else if (e.tipo === "zorro") animarZorro(m, dt, tiempo);
+    else if (e.tipo === "serpiente") animarSerpiente(m, tiempo);
+    else if (e.tipo === "escorpion") animarEscorpion(m, tiempo);
+    else if (e.tipo === "torreta") animarTorreta(m, tiempo);
     else animarRata(m, tiempo);
     // Se aplasta cuando la golpean
-    if (e.golpeada > 0 && e.tipo !== "hiena") m.cuerpo.scale.set(1.25, 0.7, 1.25);
-    else if (e.tipo !== "sapo" && e.tipo !== "hiena") m.cuerpo.scale.set(1, 1, 1);
+    const grande = e.tipo === "hiena" || e.tipo === "zorro";
+    if (e.golpeada > 0 && !grande) m.cuerpo.scale.set(1.25, 0.7, 1.25);
+    else if (e.tipo !== "sapo" && !grande) m.cuerpo.scale.set(1, 1, 1);
     // Estrellitas sobre los aturdidos por el cascabel
     if (e.aturdida > 0 && !m.estrellas) {
       m.estrellas = crearEstrellas();
@@ -513,6 +658,29 @@ function dibujarPartida(dt, tiempo) {
     m.children[0].rotation.x = Math.PI / 2 - Math.cos(f * Math.PI) * 0.6; // primero sube, luego baja
   });
 
+  // Balas de torretas y escorpiones
+  sincronizar(partida.balas, modelosBalas, (b) => crearBala(b.tipo), (b, m) => m.position.set(b.x, 0.7, b.z));
+
+  // Láseres del Zorro: primero la rayita de aviso, luego el rayo
+  sincronizar(partida.laseres, modelosLaseres, () => crearLaser(LASER.largo, LASER.ancho), (l, m) => {
+    m.position.set(l.x, 0, l.z);
+    m.rotation.y = l.angulo;
+    m.userData.aviso.visible = l.aviso > 0;
+    m.userData.aviso.material.opacity = 0.2 + (1 - l.aviso / LASER.aviso) * 0.4; // se pone más rojo antes de disparar
+    m.userData.rayo.visible = l.aviso <= 0;
+  });
+
+  // Aviso de la embestida del Zorro
+  const zorro = partida.enemigos.find((e) => e.tipo === "zorro");
+  avisoEmbestida.visible = !!zorro && zorro.embiste > EMBESTIDA.dura;
+  if (avisoEmbestida.visible) {
+    avisoEmbestida.position.set(zorro.x, 0, zorro.z);
+    avisoEmbestida.rotation.y = Math.atan2(zorro.embisteX, zorro.embisteZ);
+  }
+
+  // Las flechas de las bandas se mueven
+  if (partida.mundo === "fabrica") for (const t of bandasDibujadas) t.offset.y -= dt * 3 / 2.4;
+
   // Cúpula del mapache (parpadea cuando se va a acabar), ola del pato y marca del jefe en Paz zen
   cupula.visible = j.cupula > 0 && (j.cupula > 1 || Math.floor(tiempo * 10) % 2 === 0);
   cupula.position.set(j.x, 0, j.z);
@@ -547,21 +715,25 @@ function dibujarPartida(dt, tiempo) {
   if (aura) aura.position.set(j.x, 0.03, j.z);
 
   // Barra de vida de la Ratota cuando está en el mapa
-  const jefe = partida.enemigos.find((e) => e.tipo === "hiena") || partida.enemigos.find((e) => e.jefe);
+  const jefe = partida.enemigos.find((e) => e.tipo === "hiena" || e.tipo === "zorro") || partida.enemigos.find((e) => e.jefe);
   $("cartelJefe").classList.toggle("oculto", !jefe);
   if (jefe) {
-    $("nombreJefe").textContent = jefe.tipo === "hiena" ? (jefe.furiosa ? "La Hiena (¡furiosa!)" : "La Hiena") : "La Ratota";
+    const nombre = { hiena: "La Hiena", zorro: "El Zorro Mecánico", ratota: "La Ratota", robotote: "El Robotote" }[jefe.tipo];
+    const final = jefe.tipo === "hiena" || jefe.tipo === "zorro";
+    const sufijo = jefe.tipo === "hiena" ? " (¡furiosa!)" : " (¡furioso!)";
+    $("nombreJefe").textContent = jefe.furiosa ? nombre + sufijo : nombre;
     $("barraJefe").style.width = (jefe.vida / jefe.vidaMax) * 100 + "%";
-    $("barraJefe").style.background = jefe.tipo === "hiena" ? "#e5533d" : "#b04ad9";
+    $("barraJefe").style.background = final ? "#e5533d" : "#b04ad9";
   }
 
   // Efectos de lo que acaba de pasar
   for (const ev of partida.eventos) {
     mostrarEvento(ev);
     sonar(ev);
-    if (ev.tipo === "jefe") avisar("¡Llegó la Ratota!");
+    if (ev.tipo === "jefe") avisar(ev.quien === "robotote" ? "¡Llegó el Robotote!" : "¡Llegó la Ratota!");
     if (ev.tipo === "hiena") avisar("¡Llegó la Hiena!");
-    if (ev.tipo === "furia") avisar("¡La Hiena se enfureció!");
+    if (ev.tipo === "zorro") avisar("¡Llegó el Zorro Mecánico!");
+    if (ev.tipo === "furia") avisar(ev.quien === "zorro" ? "¡El Zorro se enfureció!" : "¡La Hiena se enfureció!");
     if (ev.tipo === "poderListo") avisar("¡Poder listo! Presiona E");
     if (ev.tipo === "poder") avisar("¡" + ev.nombre + "!");
   }
@@ -577,12 +749,21 @@ function dibujarPartida(dt, tiempo) {
   $("hudNivel").textContent = "Nivel " + j.nivel;
   $("barraNivel").style.width = (j.experiencia / galletasParaSubir(j.nivel)) * 100 + "%";
   $("hudGalletas").textContent = j.galletas;
-  $("hudRatas").textContent = "Ratas vencidas: " + partida.ratasVencidas;
+  $("hudRatas").textContent = (partida.mundo === "fabrica" ? "Enemigos vencidos: " : "Ratas vencidas: ") + partida.ratasVencidas;
   // Objetos juntados para el poder: 3 bolitas que se llenan
   const listo = j.objetos >= OBJETOS_PARA_PODER;
   [...$("bolitasPoder").children].forEach((b, i) => b.classList.toggle("llena", i < j.objetos));
   $("cartelPoder").classList.toggle("listo", listo);
   $("btnPoder").classList.toggle("listo", listo);
+}
+
+// Quita la sombra de un modelo y de todas sus piezas.
+// En calidad baja también le quita el contorno negro (así se dibuja la mitad de piezas).
+function sinSombra(objeto) {
+  objeto.traverse((pieza) => {
+    pieza.castShadow = false;
+    if (calidadBaja && pieza.material === contorno) pieza.visible = false;
+  });
 }
 
 // Crea, mueve y borra los modelos 3D para que coincidan con una lista de la lógica
@@ -593,6 +774,7 @@ function sincronizar(lista, modelos, crear, mover) {
     let m = modelos.get(cosa.id);
     if (!m) {
       m = crear(cosa);
+      sinSombra(m); // galletas, comida, balas, etc.: sin sombra para que no pese
       modelos.set(cosa.id, m);
       escena.add(m);
     }
@@ -619,8 +801,30 @@ function avisar(texto) {
 const reloj = new THREE.Clock();
 const destinoCamara = new THREE.Vector3();
 
+// Calidad automática: si el computador va lento (menos de 40 cuadros por segundo),
+// se baja la resolución y se quitan las sombras para que el juego vaya fluido
+let calidadBaja = false;
+let cuadros = 0;
+let tiempoCuadros = 0;
+function revisarCalidad(dtReal) {
+  if (calidadBaja || modo !== "jugando" || dtReal > 0.25) return; // un salto grande es por cambiar de pestaña
+  cuadros++;
+  tiempoCuadros += dtReal;
+  if (tiempoCuadros < 3) return;
+  const porCuadro = tiempoCuadros / cuadros;
+  cuadros = 0;
+  tiempoCuadros = 0;
+  if (porCuadro > 1 / 40) {
+    calidadBaja = true;
+    renderer.setPixelRatio(1);
+    sol.castShadow = false;
+  }
+}
+
 function bucle() {
-  const dt = Math.min(reloj.getDelta(), 0.05);
+  const dtReal = reloj.getDelta();
+  revisarCalidad(dtReal);
+  const dt = Math.min(dtReal, 0.05);
   const tiempo = reloj.elapsedTime;
 
   if (modo === "seleccion") {

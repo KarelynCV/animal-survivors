@@ -2,22 +2,22 @@
 // Cómo se VEN los ataques, las galletas y los efectos (humito, chispas, ondas).
 // La lógica dice qué pasó; aquí solo se dibuja bonito y se borra cuando termina.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
-import { toon, pieza, esfera } from "./personajes.js";
+import { toon, pieza, esfera, figura } from "./personajes.js";
 
 // ===== Figuras que se repiten muchas veces (se crean una sola vez) =====
 const geo = {
-  galleta: new THREE.CylinderGeometry(0.28, 0.28, 0.09, 20),
-  chispa: new THREE.SphereGeometry(0.045, 8, 6),
-  balon: new THREE.SphereGeometry(0.22, 16, 12),
-  costura: new THREE.TorusGeometry(0.222, 0.014, 6, 24),
-  basura: new THREE.IcosahedronGeometry(0.2, 0),
-  burbuja: new THREE.SphereGeometry(0.3, 16, 12),
-  brillo: new THREE.SphereGeometry(0.06, 8, 6),
-  bambu: new THREE.CylinderGeometry(0.08, 0.08, 1.0, 10),
-  nudo: new THREE.CylinderGeometry(0.095, 0.095, 0.05, 10),
-  hojita: new THREE.SphereGeometry(0.13, 8, 6),
-  puff: new THREE.SphereGeometry(0.12, 8, 6),
-  anillo: new THREE.RingGeometry(0.85, 1, 48)
+  galleta: figura(THREE.CylinderGeometry, 0.28, 0.28, 0.09, 20),
+  chispa: figura(THREE.SphereGeometry, 0.045, 8, 6),
+  balon: figura(THREE.SphereGeometry, 0.22, 16, 12),
+  costura: figura(THREE.TorusGeometry, 0.222, 0.014, 6, 24),
+  basura: figura(THREE.IcosahedronGeometry, 0.2, 0),
+  burbuja: figura(THREE.SphereGeometry, 0.3, 16, 12),
+  brillo: figura(THREE.SphereGeometry, 0.06, 8, 6),
+  bambu: figura(THREE.CylinderGeometry, 0.08, 0.08, 1.0, 10),
+  nudo: figura(THREE.CylinderGeometry, 0.095, 0.095, 0.05, 10),
+  hojita: figura(THREE.SphereGeometry, 0.13, 8, 6),
+  puff: figura(THREE.SphereGeometry, 0.12, 8, 6),
+  anillo: figura(THREE.RingGeometry, 0.85, 1, 48)
 };
 const mat = {
   galleta: toon(0xd9a066, true),
@@ -60,7 +60,7 @@ export function crearComida(tipo) {
   const grupo = new THREE.Group();
   if (tipo === "manzana") {
     grupo.add(esfera(0.26, matComida.manzana, 0, 0, 0, 1, 0.9, 1, true));
-    grupo.add(pieza(new THREE.CylinderGeometry(0.02, 0.025, 0.14, 6), matComida.tallo, 0, 0.27, 0));
+    grupo.add(pieza(figura(THREE.CylinderGeometry, 0.02, 0.025, 0.14, 6), matComida.tallo, 0, 0.27, 0));
     const hoja = esfera(0.09, mat.hoja, 0.08, 0.28, 0, 1, 0.35, 0.55, true);
     hoja.rotation.z = -0.5;
     grupo.add(hoja);
@@ -68,7 +68,7 @@ export function crearComida(tipo) {
   } else {
     // Sanduchito triangular: pan, lechuga, queso, tomate y pan
     const capa = (radio, alto, material, y, borde) => {
-      const c = pieza(new THREE.CylinderGeometry(radio, radio, alto, 3), material, 0, y, 0, 1, 1, 1, borde);
+      const c = pieza(figura(THREE.CylinderGeometry, radio, radio, alto, 3), material, 0, y, 0, 1, 1, 1, borde);
       grupo.add(c);
     };
     capa(0.34, 0.1, matComida.pan, -0.12, true);
@@ -85,9 +85,9 @@ export function crearComida(tipo) {
 
 // ===== Bomba de la Hiena y su círculo de aviso =====
 const geoBomba = {
-  bola: new THREE.SphereGeometry(0.32, 16, 12),
-  mecha: new THREE.CylinderGeometry(0.03, 0.03, 0.18, 6),
-  chispa: new THREE.SphereGeometry(0.08, 8, 6)
+  bola: figura(THREE.SphereGeometry, 0.32, 16, 12),
+  mecha: figura(THREE.CylinderGeometry, 0.03, 0.03, 0.18, 6),
+  chispa: figura(THREE.SphereGeometry, 0.08, 8, 6)
 };
 const matBomba = {
   bola: toon(0x2b2b2b),
@@ -107,8 +107,8 @@ export function crearBomba(radio) {
   // Círculo rojo en el piso: avisa dónde va a explotar (cada bomba tiene su propio material para que se llene)
   const aviso = new THREE.Group();
   const relleno = new THREE.MeshBasicMaterial({ color: 0xff4b3a, transparent: true, opacity: 0.15, depthWrite: false });
-  const disco = new THREE.Mesh(new THREE.CircleGeometry(radio, 40), relleno);
-  const borde = new THREE.Mesh(new THREE.RingGeometry(radio - 0.12, radio, 40),
+  const disco = new THREE.Mesh(figura(THREE.CircleGeometry, radio, 40), relleno);
+  const borde = new THREE.Mesh(figura(THREE.RingGeometry, radio - 0.12, radio, 40),
     new THREE.MeshBasicMaterial({ color: 0xff4b3a, transparent: true, opacity: 0.8, depthWrite: false }));
   for (const m of [disco, borde]) {
     m.rotation.x = -Math.PI / 2;
@@ -174,10 +174,10 @@ export function crearObjetoPoder(tipo) {
     palo.rotation.z = 0.4;
     objeto.add(palo);
   } else if (tipo === "cascabel") {
-    objeto.add(pieza(new THREE.SphereGeometry(0.25, 20, 14), matPoder.oro, 0, 0, 0, 1, 1, 1, true));
-    objeto.add(pieza(new THREE.TorusGeometry(0.26, 0.035, 8, 24), matPoder.oro, 0, 0, 0, 1, 1, 1, true));
-    objeto.add(pieza(new THREE.SphereGeometry(0.05, 8, 6), matPoder.cafe, 0, -0.13, 0.22));
-    objeto.add(pieza(new THREE.TorusGeometry(0.08, 0.025, 6, 16), matPoder.rojo, 0, 0.28, 0));
+    objeto.add(pieza(figura(THREE.SphereGeometry, 0.25, 20, 14), matPoder.oro, 0, 0, 0, 1, 1, 1, true));
+    objeto.add(pieza(figura(THREE.TorusGeometry, 0.26, 0.035, 8, 24), matPoder.oro, 0, 0, 0, 1, 1, 1, true));
+    objeto.add(pieza(figura(THREE.SphereGeometry, 0.05, 8, 6), matPoder.cafe, 0, -0.13, 0.22));
+    objeto.add(pieza(figura(THREE.TorusGeometry, 0.08, 0.025, 6, 16), matPoder.rojo, 0, 0.28, 0));
   } else if (tipo === "balon") {
     objeto.add(pieza(geo.balon, mat.balon, 0, 0, 0, 1.2, 1.2, 1.2, true));
     const c1 = new THREE.Mesh(geo.costura, mat.costura);
@@ -187,24 +187,24 @@ export function crearObjetoPoder(tipo) {
     c2.rotation.y = Math.PI / 2;
     objeto.add(c1, c2);
   } else if (tipo === "manzana") {
-    objeto.add(pieza(new THREE.SphereGeometry(0.26, 20, 14), matPoder.rojo, 0, 0, 0, 1.05, 0.95, 1.05, true));
-    objeto.add(pieza(new THREE.CylinderGeometry(0.02, 0.02, 0.14, 6), matPoder.cafe, 0, 0.27, 0));
+    objeto.add(pieza(figura(THREE.SphereGeometry, 0.26, 20, 14), matPoder.rojo, 0, 0, 0, 1.05, 0.95, 1.05, true));
+    objeto.add(pieza(figura(THREE.CylinderGeometry, 0.02, 0.02, 0.14, 6), matPoder.cafe, 0, 0.27, 0));
     objeto.add(pieza(geo.hojita, mat.hoja, 0.09, 0.3, 0, 0.9, 0.35, 0.5, true));
   } else if (tipo === "tapa") {
-    const tapa = pieza(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 24), matPoder.gris, 0, 0, 0, 1, 1, 1, true);
-    tapa.add(pieza(new THREE.TorusGeometry(0.08, 0.025, 6, 12, Math.PI), matPoder.grisOscuro, 0, 0.04, 0));
+    const tapa = pieza(figura(THREE.CylinderGeometry, 0.34, 0.34, 0.06, 24), matPoder.gris, 0, 0, 0, 1, 1, 1, true);
+    tapa.add(pieza(figura(THREE.TorusGeometry, 0.08, 0.025, 6, 12, Math.PI), matPoder.grisOscuro, 0, 0.04, 0));
     tapa.rotation.x = 1.1;
     objeto.add(tapa);
   } else if (tipo === "hueso") {
     const hueso = new THREE.Group();
-    hueso.add(pieza(new THREE.CapsuleGeometry(0.06, 0.32, 4, 8), matPoder.hueso, 0, 0, 0, 1, 1, 1, true));
+    hueso.add(pieza(figura(THREE.CapsuleGeometry, 0.06, 0.32, 4, 8), matPoder.hueso, 0, 0, 0, 1, 1, 1, true));
     for (const y of [-0.2, 0.2]) for (const x of [-0.06, 0.06]) hueso.add(esfera(0.07, matPoder.hueso, x, y, 0, 1, 1, 1, true));
     hueso.rotation.z = Math.PI / 2 - 0.3;
     objeto.add(hueso);
   } else if (tipo === "flotador") {
-    const aro = pieza(new THREE.TorusGeometry(0.26, 0.1, 10, 24), matPoder.blanco, 0, 0, 0, 1, 1, 1, true);
+    const aro = pieza(figura(THREE.TorusGeometry, 0.26, 0.1, 10, 24), matPoder.blanco, 0, 0, 0, 1, 1, 1, true);
     for (let i = 0; i < 4; i++) {
-      const franja = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.103, 10, 6, Math.PI / 4), matPoder.rojo);
+      const franja = new THREE.Mesh(figura(THREE.TorusGeometry, 0.26, 0.103, 10, 6, Math.PI / 4), matPoder.rojo);
       franja.rotation.z = (i * Math.PI) / 2;
       aro.add(franja);
     }
@@ -217,7 +217,7 @@ export function crearObjetoPoder(tipo) {
     c.rotation.z = 0.6;
     objeto.add(c);
   }
-  const brillo = new THREE.Mesh(new THREE.CircleGeometry(0.55, 24), matPoder.brilloPiso);
+  const brillo = new THREE.Mesh(figura(THREE.CircleGeometry, 0.55, 24), matPoder.brilloPiso);
   brillo.rotation.x = -Math.PI / 2;
   brillo.position.y = 0.03;
   raiz.add(brillo);
@@ -228,10 +228,10 @@ export function crearObjetoPoder(tipo) {
 // Cohete del bazucazo (apunta hacia arriba, +y)
 export function crearCohete() {
   const grupo = new THREE.Group();
-  grupo.add(pieza(new THREE.CylinderGeometry(0.12, 0.12, 0.5, 12), matPoder.verde, 0, 0, 0, 1, 1, 1, true));
-  grupo.add(pieza(new THREE.ConeGeometry(0.12, 0.25, 12), matPoder.rojo, 0, 0.37, 0, 1, 1, 1, true));
+  grupo.add(pieza(figura(THREE.CylinderGeometry, 0.12, 0.12, 0.5, 12), matPoder.verde, 0, 0, 0, 1, 1, 1, true));
+  grupo.add(pieza(figura(THREE.ConeGeometry, 0.12, 0.25, 12), matPoder.rojo, 0, 0.37, 0, 1, 1, 1, true));
   for (let i = 0; i < 3; i++) {
-    const aleta = pieza(new THREE.BoxGeometry(0.02, 0.16, 0.14), matPoder.rojo, Math.sin(i * 2.1) * 0.13, -0.2, Math.cos(i * 2.1) * 0.13);
+    const aleta = pieza(figura(THREE.BoxGeometry, 0.02, 0.16, 0.14), matPoder.rojo, Math.sin(i * 2.1) * 0.13, -0.2, Math.cos(i * 2.1) * 0.13);
     aleta.rotation.y = i * 2.1;
     grupo.add(aleta);
   }
@@ -241,11 +241,11 @@ export function crearCohete() {
 // Cúpula del Canecudo: una tapa de caneca gigante y transparente
 export function crearCupula(radio) {
   const grupo = new THREE.Group();
-  const vidrio = new THREE.Mesh(new THREE.SphereGeometry(radio, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+  const vidrio = new THREE.Mesh(figura(THREE.SphereGeometry, radio, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: 0xb7c7d6, transparent: true, opacity: 0.28, depthWrite: false }));
-  const aro = new THREE.Mesh(new THREE.TorusGeometry(radio, 0.08, 8, 48), matPoder.gris);
+  const aro = new THREE.Mesh(figura(THREE.TorusGeometry, radio, 0.08, 8, 48), matPoder.gris);
   aro.rotation.x = Math.PI / 2;
-  const manija = pieza(new THREE.TorusGeometry(0.35, 0.07, 8, 16, Math.PI), matPoder.grisOscuro, 0, radio, 0);
+  const manija = pieza(figura(THREE.TorusGeometry, 0.35, 0.07, 8, 16, Math.PI), matPoder.grisOscuro, 0, radio, 0);
   grupo.add(vidrio, aro, manija);
   return grupo;
 }
@@ -255,7 +255,7 @@ export function crearOla() {
   const grupo = new THREE.Group();
   const agua = new THREE.MeshToonMaterial({ color: 0x4fb3ff, transparent: true, opacity: 0.55, depthWrite: false });
   const espuma = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const muro = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 8, 20, 1, true, -Math.PI / 2, Math.PI), agua);
+  const muro = new THREE.Mesh(figura(THREE.CylinderGeometry, 0.9, 0.9, 8, 20, 1, true, -Math.PI / 2, Math.PI), agua);
   muro.rotation.z = Math.PI / 2;  // acostado de lado a lado
   muro.position.set(0, 0, 1.6); // un poquito adelante del pato
   grupo.add(muro);
@@ -278,11 +278,58 @@ export function crearMarca() {
   const grupo = new THREE.Group();
   const material = new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.85, depthWrite: false });
   for (const [r1, r2] of [[1.6, 1.8], [0.9, 1.05]]) {
-    const anillo = new THREE.Mesh(new THREE.RingGeometry(r1, r2, 40), material);
+    const anillo = new THREE.Mesh(figura(THREE.RingGeometry, r1, r2, 40), material);
     anillo.rotation.x = -Math.PI / 2;
     grupo.add(anillo);
   }
   grupo.position.y = 0.06;
+  return grupo;
+}
+
+// ===== Ataques de la Fábrica =====
+const geoBala = figura(THREE.SphereGeometry, 0.16, 10, 8);
+const matBala = {
+  bala: new THREE.MeshBasicMaterial({ color: 0xff4b3a }),
+  veneno: new THREE.MeshBasicMaterial({ color: 0x9cff57 })
+};
+// Bolita que disparan las torretas (roja) y los escorpiones (veneno verde)
+export function crearBala(tipo) {
+  const grupo = new THREE.Group();
+  grupo.add(pieza(geoBala, matBala[tipo] || matBala.bala, 0, 0, 0, 1, 1, 1, true));
+  grupo.add(pieza(geo.brillo, mat.brillo, -0.05, 0.07, 0.1));
+  return grupo;
+}
+
+// Láser del Zorro: una rayita roja de aviso en el piso que luego se vuelve un rayo grueso.
+// Sale desde (0,0) hacia +z, del largo que se le diga.
+export function crearLaser(largo, ancho) {
+  const grupo = new THREE.Group();
+  const aviso = new THREE.Mesh(figura(THREE.PlaneGeometry, ancho * 0.5, largo),
+    new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.35, depthWrite: false }));
+  aviso.rotation.x = -Math.PI / 2;
+  aviso.position.set(0, 0.06, largo / 2);
+  const rayo = new THREE.Group();
+  const fuera = new THREE.Mesh(figura(THREE.BoxGeometry, ancho, ancho, largo),
+    new THREE.MeshBasicMaterial({ color: 0xff3b5c, transparent: true, opacity: 0.75 }));
+  const centro = new THREE.Mesh(figura(THREE.BoxGeometry, ancho * 0.35, ancho * 0.35, largo), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  rayo.add(fuera, centro);
+  rayo.position.set(0, 0.8, largo / 2);
+  grupo.add(aviso, rayo);
+  grupo.userData = { aviso, rayo };
+  return grupo;
+}
+
+// Flecha roja en el piso que avisa por dónde va a embestir el Zorro (apunta a +z)
+export function crearAvisoEmbestida(largo) {
+  const material = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.3, depthWrite: false });
+  const grupo = new THREE.Group();
+  const franja = new THREE.Mesh(figura(THREE.PlaneGeometry, 2.4, largo), material);
+  franja.rotation.x = -Math.PI / 2;
+  franja.position.set(0, 0.05, largo / 2);
+  const punta = new THREE.Mesh(figura(THREE.CircleGeometry, 1.8, 3), material);
+  punta.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+  punta.position.set(0, 0.05, largo + 0.8);
+  grupo.add(franja, punta);
   return grupo;
 }
 
@@ -303,9 +350,9 @@ export function crearBambuOrbita() {
 // ===== Aura de la capibara (un círculo suave en el piso) =====
 export function crearAura(radio) {
   const grupo = new THREE.Group();
-  const disco = new THREE.Mesh(new THREE.CircleGeometry(radio, 48),
+  const disco = new THREE.Mesh(figura(THREE.CircleGeometry, radio, 48),
     new THREE.MeshBasicMaterial({ color: 0xc8f0b4, transparent: true, opacity: 0.22, depthWrite: false }));
-  const borde = new THREE.Mesh(new THREE.RingGeometry(radio - 0.12, radio, 48),
+  const borde = new THREE.Mesh(figura(THREE.RingGeometry, radio - 0.12, radio, 48),
     new THREE.MeshBasicMaterial({ color: 0x8fd17a, transparent: true, opacity: 0.55, depthWrite: false }));
   for (const m of [disco, borde]) {
     m.rotation.x = -Math.PI / 2;
@@ -422,6 +469,8 @@ export function mostrarEvento(ev) {
       dino: () => chispas(ev.x + Math.sin(ev.angulo) * 0.8, 1.2, ev.z + Math.cos(ev.angulo) * 0.8, 0xcfcfcf, 10, 2, 1.5, 0.5)
     }[ev.personaje];
     if (efecto) efecto();
+  } else if (ev.tipo === "torretas") {
+    chispas(ev.x, 0.8, ev.z, 0xf08a3c, 12, 1.5, 7, 0.5);
   } else if (ev.tipo === "robots") {
     chispas(ev.x, 0.8, ev.z, 0xc9d1d9, 10, 2, 2, 0.4); // humo de la fábrica
   } else if (ev.tipo === "comida") {
@@ -438,7 +487,7 @@ export function mostrarEvento(ev) {
       const grupo = new THREE.Group();
       for (let i = 0; i < 3; i++) {
         const radio = ev.alcance * (0.55 + i * 0.2);
-        const g = new THREE.TorusGeometry(radio, 0.05, 6, 24, ev.apertura * 0.8);
+        const g = figura(THREE.TorusGeometry, radio, 0.05, 6, 24, ev.apertura * 0.8);
         const { raiz, forma } = abanico(g, 0, 0, 0, 0.8 + i * 0.12);
         forma.material = material;
         forma.rotation.z = -Math.PI / 2 - ev.apertura * 0.4;
@@ -450,7 +499,7 @@ export function mostrarEvento(ev) {
     } else if (ev.forma === "cono") {
       // Fuego: un abanico naranja en el piso y bolitas de fuego
       const material = materialEfecto(0xff7a2a, 0.75);
-      const g = new THREE.CircleGeometry(ev.alcance, 24, -Math.PI / 2 - ev.apertura / 2, ev.apertura);
+      const g = figura(THREE.CircleGeometry, ev.alcance, 24, -Math.PI / 2 - ev.apertura / 2, ev.apertura);
       const { raiz, forma } = abanico(g, ev.x, ev.z, ev.angulo, 0.4);
       forma.material = material;
       agregar(raiz, material, 0.35, 0.75, (f) => raiz.scale.setScalar(0.6 + f * 0.5));
