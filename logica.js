@@ -150,60 +150,99 @@ const TIPOS = {
   guarida: ["roca", "roca", "consola", "barril"]
 };
 
-function generarObstaculos(mundo) {
-  const lista = [];
-  for (let i = 0; i < 160; i++) {
-    const angulo = azar() * Math.PI * 2;
-    const distancia = 6 + azar() * 88; // el centro queda libre para empezar
-    const tipos = TIPOS[mundo];
-    const tipo = tipos[Math.floor(azar() * tipos.length)];
-    lista.push({
-      tipo: tipo,
-      x: Math.cos(angulo) * distancia,
-      z: Math.sin(angulo) * distancia,
-      radio: RADIO_OBSTACULO[tipo],
-      giro: azar() * Math.PI * 2,          // para dibujarlo girado
-      variante: Math.floor(azar() * 3)     // por ejemplo, el color de la lata
-    });
-  }
-  return lista;
+// Un punto al azar en el anillo entre "cerca" y "lejos" del centro
+function puntoAlAzar(cerca, lejos) {
+  const angulo = azar() * Math.PI * 2;
+  const distancia = cerca + azar() * (lejos - cerca);
+  return { x: Math.cos(angulo) * distancia, z: Math.sin(angulo) * distancia };
 }
-// Bandas transportadoras de la Fábrica: rectángulos que empujan lo que esté encima
+
+// Medio ancho de una banda en x y en z (son rectángulos acostados o parados)
+function medidasBanda(b) {
+  const horizontal = b.dirX !== 0;
+  return { mx: (horizontal ? b.largo : b.ancho) / 2, mz: (horizontal ? b.ancho : b.largo) / 2 };
+}
+// ¿El círculo (x, z, radio) toca la banda? (con un margen de "espacio")
+function tocaBanda(b, x, z, radio, espacio) {
+  const { mx, mz } = medidasBanda(b);
+  return Math.abs(x - b.x) < mx + radio + espacio && Math.abs(z - b.z) < mz + radio + espacio;
+}
+
+// Bandas transportadoras de la Fábrica: rectángulos que empujan lo que esté encima.
+// Si una nueva queda encima de otra, se busca otro sitio.
 function generarBandas() {
   const lista = [];
   for (let i = 0; i < 24; i++) {
-    const angulo = azar() * Math.PI * 2;
-    const distancia = 10 + azar() * 75;
-    const horizontal = azar() < 0.5;
-    const sentido = azar() < 0.5 ? 1 : -1;
-    lista.push({
-      x: Math.cos(angulo) * distancia,
-      z: Math.sin(angulo) * distancia,
-      dirX: horizontal ? sentido : 0,  // hacia dónde empuja
-      dirZ: horizontal ? 0 : sentido,
-      largo: 10,
-      ancho: 2.4
-    });
+    for (let intento = 0; intento < 30; intento++) {
+      const { x, z } = puntoAlAzar(10, 85);
+      const horizontal = azar() < 0.5;
+      const sentido = azar() < 0.5 ? 1 : -1;
+      const banda = { x, z, dirX: horizontal ? sentido : 0, dirZ: horizontal ? 0 : sentido, largo: 10, ancho: 2.4 };
+      const { mx, mz } = medidasBanda(banda);
+      const choca = lista.some((otra) => {
+        const m = medidasBanda(otra);
+        return Math.abs(x - otra.x) < mx + m.mx + 2 && Math.abs(z - otra.z) < mz + m.mz + 2;
+      });
+      if (!choca) {
+        lista.push(banda);
+        break;
+      }
+    }
   }
   return lista;
 }
 
-// Charcos de lava de la Guarida: queman si uno se para encima
+// Charcos de lava de la Guarida: queman si uno se para encima. Tampoco se montan entre ellos.
 function generarLavas() {
   const lista = [];
   for (let i = 0; i < 30; i++) {
-    const angulo = azar() * Math.PI * 2;
-    const distancia = 9 + azar() * 76;
-    lista.push({ x: Math.cos(angulo) * distancia, z: Math.sin(angulo) * distancia, radio: 1.5 + azar() * 2 });
+    for (let intento = 0; intento < 30; intento++) {
+      const { x, z } = puntoAlAzar(9, 85);
+      const radio = 1.5 + azar() * 2;
+      if (!lista.some((l) => Math.hypot(x - l.x, z - l.z) < radio + l.radio + 2)) {
+        lista.push({ x, z, radio });
+        break;
+      }
+    }
   }
   return lista;
 }
 
-// Cada mundo tiene sus obstáculos, bandas y lava (iguales en todas las partidas)
+// Obstáculos: cada uno busca un sitio donde no quede encima de otro obstáculo,
+// de una banda ni de un charco de lava (si no lo encuentra en 30 intentos, no se pone)
+function generarObstaculos(mundo, bandas, lavas) {
+  const lista = [];
+  const tipos = TIPOS[mundo];
+  for (let i = 0; i < 160; i++) {
+    const tipo = tipos[Math.floor(azar() * tipos.length)];
+    const radio = RADIO_OBSTACULO[tipo];
+    for (let intento = 0; intento < 30; intento++) {
+      const { x, z } = puntoAlAzar(6, 94); // el centro queda libre para empezar
+      const libre = !lista.some((o) => Math.hypot(x - o.x, z - o.z) < radio + o.radio + 0.8) &&
+                    !bandas.some((b) => tocaBanda(b, x, z, radio, 0.5)) &&
+                    !lavas.some((l) => Math.hypot(x - l.x, z - l.z) < radio + l.radio + 0.5);
+      if (libre) {
+        lista.push({
+          tipo: tipo, x: x, z: z, radio: radio,
+          giro: azar() * Math.PI * 2,          // para dibujarlo girado
+          variante: Math.floor(azar() * 3)     // por ejemplo, el color de la lata
+        });
+        break;
+      }
+    }
+  }
+  return lista;
+}
+
+// Cada mundo tiene sus obstáculos, bandas y lava (iguales en todas las partidas).
+// Primero las bandas y la lava, para que los obstáculos no queden encima.
+function armarMundo(nombre, mundo, bandas, lavas) {
+  return { nombre, bandas, lavas, obstaculos: generarObstaculos(mundo, bandas, lavas) };
+}
 export const MUNDOS = {
-  basurero: { nombre: "El Basurero", obstaculos: generarObstaculos("basurero"), bandas: [], lavas: [] },
-  fabrica:  { nombre: "La Fábrica",  obstaculos: generarObstaculos("fabrica"),  bandas: generarBandas(), lavas: [] },
-  guarida:  { nombre: "La Guarida",  obstaculos: generarObstaculos("guarida"),  bandas: [], lavas: generarLavas() }
+  basurero: armarMundo("El Basurero", "basurero", [], []),
+  fabrica:  armarMundo("La Fábrica", "fabrica", generarBandas(), []),
+  guarida:  armarMundo("La Guarida", "guarida", [], generarLavas())
 };
 export const OBSTACULOS = MUNDOS.basurero.obstaculos;
 
@@ -281,8 +320,12 @@ function distancia(a, b) {
 }
 
 // ===== Crear y avanzar la partida =====
-export function crearPartida(idPersonaje, mundo = "basurero") {
+// "tienda" son los niveles de las mejoras permanentes compradas (vida, patas, iman, fuerza)
+export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}) {
   const datos = PERSONAJES[idPersonaje];
+  const n = (id) => tienda[id] || 0;
+  const vida = datos.vida + 10 * n("vida");
+  const velocidad = datos.velocidad * (1 + 0.04 * n("patas"));
   cuadricula = MUNDOS[mundo].cuadricula;
   return {
     mundo: mundo,          // "basurero", "fabrica" o "guarida"
@@ -291,6 +334,7 @@ export function crearPartida(idPersonaje, mundo = "basurero") {
     proximaRata: 1.5,      // en cuántos segundos aparece la siguiente rata
     siguienteId: 1,        // cada cosa (rata, galleta, proyectil) tiene un número único
     ratasVencidas: 0,
+    galletasRecogidas: 0,  // las que se suman al banco de la tienda al terminar
     proximoJefe: PRIMER_JEFE,
     jefeFinalLlego: false, // Hienerisa, Zorrevolo o los dos, según el mundo
     ganada: false,         // true si venció a la Hiena
@@ -301,9 +345,9 @@ export function crearPartida(idPersonaje, mundo = "basurero") {
       x: 0,
       z: 0,
       angulo: 0,           // hacia dónde mira
-      vida: datos.vida,
-      vidaMax: datos.vida,
-      velocidad: datos.velocidad,
+      vida: vida,
+      vidaMax: vida,
+      velocidad: velocidad,
       caminando: false,
       golpeado: 0,         // tiempo que le queda parpadeando tras un golpe
       galletas: 0,         // las que tiene ahora (se riegan si lo muerden)
@@ -311,7 +355,9 @@ export function crearPartida(idPersonaje, mundo = "basurero") {
       nivel: 1,
       recargaAtaque: 0.5,  // segundos para el siguiente ataque
       orbitas: [],         // posiciones de lo que gira alrededor (panda)
-      velocidadBase: datos.velocidad,
+      velocidadBase: velocidad,
+      imanBase: 1 + 0.15 * n("iman"),    // de la tienda
+      fuerzaBase: 1 + 0.05 * n("fuerza"), // de la tienda
       mejoras: {},         // cuántas veces ha escogido cada tarjeta
       objetos: 0,          // objetos juntados para el poder especial (3 = listo)
       // Cuánto le queda a cada efecto de los poderes (en segundos)
@@ -743,7 +789,7 @@ function ratasMasCercanas(partida, desde, maximo, cuantas) {
 export function ataqueDe(j) {
   const a = { ...PERSONAJES[j.personaje].ataque };
   const n = (id) => j.mejoras[id] || 0;
-  a.dano *= 1 + 0.2 * n("fuerza");
+  a.dano *= (1 + 0.2 * n("fuerza")) * (j.fuerzaBase || 1);
   if (j.fuerte > 0) a.dano *= 2; // después del Bambuzazo
   if (a.cada) a.cada *= Math.pow(0.88, n("veloz"));
   if (a.giro) a.giro *= 1 + 0.15 * n("veloz");
@@ -1179,7 +1225,7 @@ function moverGalletas(partida, dt) {
     g.edad += dt;
     const d = distancia(j, g);
     const lista = !g.regada || g.edad > 0.6; // las regadas tardan un poquito en poderse recoger
-    if (lista && d < IMAN * (1 + 0.5 * (j.mejoras.iman || 0))) {
+    if (lista && d < IMAN * j.imanBase * (1 + 0.5 * (j.mejoras.iman || 0))) {
       const rapidez = 9 * dt;
       g.x += ((j.x - g.x) / (d || 1)) * Math.min(rapidez, d);
       g.z += ((j.z - g.z) / (d || 1)) * Math.min(rapidez, d);
@@ -1187,6 +1233,7 @@ function moverGalletas(partida, dt) {
     if (lista && distancia(j, g) < 0.6) {
       g.recogida = true;
       j.galletas++;
+      partida.galletasRecogidas++;
       partida.eventos.push({ tipo: "galleta" });
       j.experiencia++;
       if (j.experiencia >= galletasParaSubir(j.nivel)) {

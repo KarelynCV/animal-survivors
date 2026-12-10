@@ -5,6 +5,8 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 import { crearPersonaje, crearRata, crearSapo, crearCuervo, crearHiena, crearRobot, animarPersonaje, animarRata, animarSapo, animarCuervo, animarHiena, animarRobot, toon, pieza, esfera, figura, contorno } from "./personajes.js";
 import { crearMaquina, animarMaquina, crearZorro, animarZorro, crearSerpiente, animarSerpiente, crearEscorpion, animarEscorpion, crearTorreta, animarTorreta, crearRobotote } from "./personajes.js";
 import { PERSONAJES, PODERES, OBJETOS_PARA_PODER, RADIO_CUPULA, MUNDOS, LASER, EMBESTIDA, BOMBA_RADIO, crearPartida, actualizar, galletasParaSubir, ataqueDe, elegirMejora } from "./logica.js";
+import { TIENDA, DESBLOQUEOS, TEXTO_MUNDO_BLOQUEADO, precioMejora, cargarProgreso, personajeDisponible, mundoDisponible,
+         comprarPersonaje, comprarMejora, terminarConProgreso } from "./progreso.js";
 import { iniciarSonido, sonar, empezarMusica, pararMusica, alternarSilencio, estaSilenciado } from "./sonido.js";
 import { crearGalleta, crearComida, crearBomba, crearProyectil, crearBambuOrbita, crearAura, crearObjetoPoder, crearCohete, crearCupula, crearOla, crearEstrellas, crearMarca, crearBala, crearLaser, crearAvisoEmbestida, iniciarEfectos, mostrarEvento, actualizarEfectos, limpiarEfectos } from "./efectos.js";
 
@@ -274,6 +276,7 @@ function modeloDe(id) {
 let modo = "seleccion";        // "seleccion", "jugando", "pausa" o "fin"
 let elegido = "panda";
 let mundoElegido = "basurero";
+const progreso = cargarProgreso(); // galletas ahorradas, tienda y desbloqueos
 let partida = null;
 let modeloJugador = null;
 const modelosEnemigos = new Map(); // id del enemigo -> su modelo 3D
@@ -342,8 +345,37 @@ for (const b of $("mundos").children) b.addEventListener("click", () => elegirMu
 function elegirMundo(mundo) {
   mundoElegido = mundo;
   ponerMundo(mundo);
-  $("tituloMundo").textContent = { basurero: "Mundo 1 · El Basurero", fabrica: "Mundo 2 · La Fábrica", guarida: "Mundo 3 · La Guarida" }[mundo];
+  $("tituloMundo").textContent = mundoDisponible(progreso, mundo)
+    ? { basurero: "Mundo 1 · El Basurero", fabrica: "Mundo 2 · La Fábrica", guarida: "Mundo 3 · La Guarida" }[mundo]
+    : "🔒 " + TEXTO_MUNDO_BLOQUEADO[mundo];
   for (const b of $("mundos").children) b.classList.toggle("elegida", b.dataset.mundo === mundo);
+  pintarBloqueos();
+}
+
+// Candados en los botones, galletas ahorradas y qué dice el botón de jugar
+function pintarBloqueos() {
+  for (const b of contenedorTarjetas.children) b.classList.toggle("bloqueado", !personajeDisponible(progreso, b.dataset.id));
+  for (const b of $("mundos").children) b.classList.toggle("bloqueado", !mundoDisponible(progreso, b.dataset.mundo));
+  $("bancoGalletas").textContent = progreso.galletas;
+  const boton = $("btnJugar");
+  const regla = DESBLOQUEOS[elegido];
+  if (!personajeDisponible(progreso, elegido) && regla.tipo === "compra") {
+    boton.textContent = `Comprar por ${regla.precio} galletas`;
+    boton.disabled = progreso.galletas < regla.precio;
+  } else {
+    boton.textContent = puedeJugar() ? "¡A jugar!" : "Bloqueado";
+    boton.disabled = !puedeJugar();
+  }
+}
+function puedeJugar() {
+  return personajeDisponible(progreso, elegido) && mundoDisponible(progreso, mundoElegido);
+}
+// Qué tiene que hacer para desbloquear un animalito
+function textoDesbloqueo(id) {
+  const regla = DESBLOQUEOS[id];
+  if (regla.tipo === "compra") return `Cuesta ${regla.precio} galletas`;
+  if (regla.tipo === "mision") return `${regla.texto} (llevas ${progreso.totalGalletas})`;
+  return regla.texto;
 }
 
 function elegirPersonaje(id) {
@@ -357,8 +389,11 @@ function elegirPersonaje(id) {
 
   const datos = PERSONAJES[id];
   $("fichaNombre").textContent = datos.nombre;
-  $("fichaDatos").textContent = `${datos.rol} · Vida ${datos.vida} · Velocidad ${datos.velocidad}`;
+  $("fichaDatos").textContent = personajeDisponible(progreso, id)
+    ? `${datos.rol} · Vida ${datos.vida} · Velocidad ${datos.velocidad}`
+    : "🔒 " + textoDesbloqueo(id);
   for (const b of contenedorTarjetas.children) b.classList.toggle("elegida", b.dataset.id === id);
+  pintarBloqueos();
 }
 
 function mostrarSeleccion() {
@@ -378,10 +413,11 @@ function mostrarSeleccion() {
 
 // ===== Empezar y terminar partidas =====
 function empezarPartida() {
+  if (!puedeJugar()) return;
   iniciarSonido();
   empezarMusica();
   limpiarEnemigos();
-  partida = crearPartida(elegido, mundoElegido);
+  partida = crearPartida(elegido, mundoElegido, progreso.mejoras);
   pedirPoder = false;
   // Aura alrededor de la capibara (los bambúes del panda se crean al dibujar)
   aura = null;
@@ -424,10 +460,13 @@ function terminarPartida() {
   if (nuevoRecord) guardarRecord(partida.tiempo);
   $("finTiempo").textContent = formatoTiempo(partida.tiempo);
   const mundo = partida.mundo;
-  if (partida.ganada) {
-    const clave = { basurero: "animalSurvivorsBasurero", fabrica: "animalSurvivorsFabrica", guarida: "animalSurvivorsGuarida" }[mundo];
-    try { localStorage.setItem(clave, "1"); } catch { /* sin almacenamiento */ }
-  }
+  // Las galletas se ahorran para la tienda; ganar un mundo da 100 de premio
+  const ganadas = partida.galletasRecogidas + (partida.ganada ? 100 : 0);
+  const nuevos = terminarConProgreso(progreso, ganadas, mundo, partida.ganada, Object.keys(PERSONAJES));
+  let textoGalletas = `+${ganadas} galletas para la tienda (tienes ${progreso.galletas})`;
+  for (const id of nuevos) textoGalletas += ` · ¡Desbloqueaste: ${PERSONAJES[id].nombre}!`;
+  if (partida.ganada && mundo !== "guarida") textoGalletas += " · ¡Abriste el siguiente mundo!";
+  $("finGalletas").textContent = textoGalletas;
   const victorias = { basurero: "¡Venciste a Hienerisa!", fabrica: "¡Venciste a Zorrevolo!", guarida: "¡Venciste a Hienerisa y Zorrevolo!" };
   $("finTitulo").textContent = partida.ganada ? victorias[mundo] : "¡Te alcanzaron!";
   $("tarjetaFin").classList.toggle("victoria", partida.ganada);
@@ -469,9 +508,67 @@ function limpiarEnemigos() {
   limpiarEfectos();
 }
 
-$("btnJugar").addEventListener("click", empezarPartida);
+// El botón de jugar también sirve para comprar un animalito bloqueado
+$("btnJugar").addEventListener("click", () => {
+  if (!personajeDisponible(progreso, elegido)) {
+    if (comprarPersonaje(progreso, elegido)) {
+      sonar("nivel");
+      elegirPersonaje(elegido);
+    }
+    return;
+  }
+  empezarPartida();
+});
 $("btnOtraVez").addEventListener("click", empezarPartida);
 $("btnCambiar").addEventListener("click", mostrarSeleccion);
+
+// ===== Tienda =====
+function mostrarTienda() {
+  $("tiendaGalletas").textContent = progreso.galletas;
+  const caja = $("productos");
+  caja.innerHTML = "";
+  for (const id of Object.keys(TIENDA)) {
+    const datos = TIENDA[id];
+    const nivel = progreso.mejoras[id] || 0;
+    const fila = document.createElement("div");
+    fila.className = "producto";
+    // Textos fijos del juego, nada que venga de afuera
+    fila.innerHTML = `<b></b><button></button><span class="desc"></span>`;
+    fila.querySelector("b").textContent = datos.nombre;
+    const puntos = document.createElement("span");
+    puntos.className = "puntos";
+    for (let i = 0; i < datos.max; i++) {
+      const punto = document.createElement("i");
+      if (i < nivel) punto.className = "lleno";
+      puntos.appendChild(punto);
+    }
+    fila.querySelector("b").appendChild(puntos);
+    fila.querySelector(".desc").textContent = datos.desc;
+    const boton = fila.querySelector("button");
+    if (nivel >= datos.max) {
+      boton.textContent = "¡Completo!";
+      boton.disabled = true;
+    } else {
+      const precio = precioMejora(nivel);
+      boton.textContent = `Comprar · ${precio}`;
+      boton.disabled = progreso.galletas < precio;
+      boton.addEventListener("click", () => {
+        if (comprarMejora(progreso, id)) {
+          sonar("tarjeta");
+          mostrarTienda();
+        }
+      });
+    }
+    caja.appendChild(fila);
+  }
+  $("tienda").classList.remove("oculto");
+}
+function cerrarTienda() {
+  $("tienda").classList.add("oculto");
+  pintarBloqueos();
+}
+$("btnTienda").addEventListener("click", mostrarTienda);
+$("btnCerrarTienda").addEventListener("click", cerrarTienda);
 
 // ===== Tarjetas de mejora =====
 function mostrarTarjetas() {
@@ -570,7 +667,8 @@ $("btnSalir").addEventListener("click", mostrarSeleccion);
 const teclas = {};
 addEventListener("keydown", (e) => {
   teclas[e.code] = true;
-  if (modo === "seleccion" && e.code === "Enter") empezarPartida();
+  if (modo === "seleccion" && e.code === "Enter" && $("tienda").classList.contains("oculto")) empezarPartida();
+  if (e.code === "Escape" && !$("tienda").classList.contains("oculto")) cerrarTienda();
   if (modo === "jugando" && e.code === "KeyE") pedirPoder = true;
   if (e.code === "Escape" || e.code === "KeyP") alternarPausa();
   if (e.code === "KeyM") $("btnSonido").click();

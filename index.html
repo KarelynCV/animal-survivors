@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Animal Survivors</title>
-<meta name="claude:search" content="Juego web 3D tipo survivor con animalitos estilo chibi. Se escoge entre panda, gato, pingüino, capibara, mapache, pug, pato o dinosaurio y se sobrevive a hordas de ratas en un basurero, moviéndose con WASD o flechas, o con un joystick táctil en el celular. Hay ratas, sapos que saltan y cuervos que vuelan, y suena una musiquita alegre. Al subir de nivel se escoge una de tres tarjetas de mejora, a los 2:00 llega la Ratota, un mini jefe con corona, y a los 5:00 Hienerisa, la hiena jefa final que lanza bombas y fabrica robots; si la vences ganas el Basurero. En el Mundo 2, La Fábrica, hay bandas transportadoras, robots, serpientes y escorpiones, el Robotote con sombrero de copa y Zorrevolo, el zorro mecánico que lanza láseres, embiste y pone torretas. En el Mundo 3, La Guarida, un volcán con lava y alarmas, llegan Hienerisa y Zorrevolo juntos y al final se fusionan en una máquina gigante. Cada animalito ataca solo (bambúes, arañazos, balones, basura, burbujas, aura, ladridos o fuego), las ratas sueltan galletas y al recogerlas se sube de nivel. Muestra la vida, el nivel, el tiempo sobrevivido y el récord. Hecho con Three.js, parecido a Vampire Survivors o Survivor.io.">
+<meta name="claude:search" content="Juego web 3D tipo survivor con animalitos estilo chibi. Se escoge entre panda, gato, pingüino, capibara, mapache, pug, pato o dinosaurio y se sobrevive a hordas de ratas en un basurero, moviéndose con WASD o flechas, o con un joystick táctil en el celular. Hay ratas, sapos que saltan y cuervos que vuelan, y suena una musiquita alegre. Al subir de nivel se escoge una de tres tarjetas de mejora, a los 2:00 llega la Ratota, un mini jefe con corona, y a los 5:00 Hienerisa, la hiena jefa final que lanza bombas y fabrica robots; si la vences ganas el Basurero. En el Mundo 2, La Fábrica, hay bandas transportadoras, robots, serpientes y escorpiones, el Robotote con sombrero de copa y Zorrevolo, el zorro mecánico que lanza láseres, embiste y pone torretas. En el Mundo 3, La Guarida, un volcán con lava y alarmas, llegan Hienerisa y Zorrevolo juntos y al final se fusionan en una máquina gigante. Cada animalito ataca solo (bambúes, arañazos, balones, basura, burbujas, aura, ladridos o fuego), las ratas sueltan galletas y al recogerlas se sube de nivel. Muestra la vida, el nivel, el tiempo sobrevivido y el récord. Las galletas se ahorran entre partidas para comprar mejoras en la tienda y desbloquear animalitos y mundos. Hecho con Three.js, parecido a Vampire Survivors o Survivor.io.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -44,6 +44,12 @@
   .tarjetas button { font-size: 15px; padding: 6px 4px; box-shadow: 0 3px 0 var(--tinta); }
   .tarjetas button.elegida { background: #ffe2a8; }
   #btnJugar { width: 100%; font-size: 22px; }
+  #btnJugar:disabled { background: #d8cfc4; color: #6b5d52; cursor: default; transform: none; }
+  .fila-jugar { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  #btnTienda { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .tarjetas button.bloqueado, .mundos button.bloqueado { color: #8a7d72; background: #eee6dc; }
+  .tarjetas button.bloqueado::before, .mundos button.bloqueado::before { content: "🔒 "; }
+  .tarjetas button.bloqueado.elegida, .mundos button.bloqueado.elegida { background: #e3d6c3; }
   .mundos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
   .mundos button { font-size: 16px; padding: 4px 8px; box-shadow: 0 3px 0 var(--tinta); }
   .mundos button.elegida { background: #bfe3ff; }
@@ -82,7 +88,10 @@
       <button data-mundo="fabrica">Mundo 2 · La Fábrica</button>
       <button data-mundo="guarida">Mundo 3 · La Guarida</button>
     </div>
-    <button id="btnJugar" class="principal">¡A jugar!</button>
+    <div class="fila-jugar">
+      <button id="btnJugar" class="principal">¡A jugar!</button>
+      <button id="btnTienda"><i class="icono-galleta"></i> <b id="bancoGalletas">0</b> · Tienda</button>
+    </div>
     <p class="ayuda">Computador: WASD o flechas · E: poder especial · Esc: pausa · M: sonido · Celular: arrastra el dedo</p>
   </div>
 </div>
@@ -257,10 +266,36 @@
     <div class="grande" id="finTiempo">0:00</div>
     <p id="finRecord">Sobreviviste 0:00</p>
     <p id="finDatos">Enemigos vencidos: 0</p>
+    <p id="finGalletas"></p>
     <div class="acciones">
       <button id="btnOtraVez" class="principal">Jugar otra vez</button>
       <button id="btnCambiar">Cambiar personaje</button>
     </div>
+  </div>
+</div>
+
+<!-- ===== Tienda: mejoras permanentes que se compran con galletas ===== -->
+<style>
+  #tienda { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(58, 47, 40, 0.45); padding: 16px; z-index: 6; }
+  #tienda .tarjeta-fin { max-width: 520px; }
+  #tienda .saldo { display: inline-flex; align-items: center; gap: 6px; font-size: 20px; font-weight: 800; margin: 6px 0 12px; }
+  .producto { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; text-align: left;
+    border-top: 2px dashed #d8cfc4; padding: 10px 0; }
+  .producto b { font-size: 18px; }
+  .producto span { font-size: 15px; }
+  .producto .puntos { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
+  .producto .puntos i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--tinta); background: #e8dccb; }
+  .producto .puntos i.lleno { background: var(--acento); }
+  .producto button { grid-row: span 2; min-width: 120px; font-size: 16px; }
+  .producto button:disabled { background: #eee6dc; color: #8a7d72; cursor: default; transform: none; }
+  #tienda .acciones { margin-top: 10px; }
+</style>
+<div id="tienda" class="oculto">
+  <div class="tarjeta-fin">
+    <h2>Tienda</h2>
+    <div class="saldo"><i class="icono-galleta"></i><span id="tiendaGalletas">0</span> galletas</div>
+    <div id="productos"></div>
+    <div class="acciones"><button id="btnCerrarTienda" class="principal">Volver</button></div>
   </div>
 </div>
 
