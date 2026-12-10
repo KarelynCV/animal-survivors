@@ -237,6 +237,9 @@ const sonidos = {
     if (ev.quien === "torreta") nota({ frecuencia: 900, hasta: 500, duracion: 0.06, onda: "square", volumen: 0.05 });
     else nota({ frecuencia: 400, hasta: 250, duracion: 0.08, onda: "sine", volumen: 0.07 }); // ¡ptu!
   },
+  finalVencido() {
+    sonidos.victoria();
+  },
   tarjeta() {
     nota({ frecuencia: 880, hasta: 1320, duracion: 0.1, onda: "triangle", volumen: 0.15 });
   },

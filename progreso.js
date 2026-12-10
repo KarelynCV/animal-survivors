@@ -37,7 +37,7 @@ export const TEXTO_MUNDO_BLOQUEADO = {
 
 // ===== Leer y guardar =====
 export function cargarProgreso() {
-  const vacio = { galletas: 0, totalGalletas: 0, comprados: [], mejoras: {}, ganados: {} };
+  const vacio = { galletas: 0, totalGalletas: 0, comprados: [], mejoras: {}, ganados: {}, medallas: {} };
   let guardado = null;
   try { guardado = JSON.parse(localStorage.getItem(CLAVE)); } catch { /* sin almacenamiento */ }
   const progreso = { ...vacio, ...(guardado || {}) };
@@ -87,13 +87,28 @@ export function comprarMejora(progreso, id) {
   return true;
 }
 
-// Al terminar una partida: suma las galletas y, si ganó, marca el mundo.
-// Devuelve los nombres de los animalitos que se desbloquearon con esta partida.
-export function terminarConProgreso(progreso, galletas, mundo, ganada, todos) {
+// ===== Medallas: una por cada mundo ganado con cada animalito (8 x 3 = 24) =====
+export const MUNDOS_ORDEN = ["basurero", "fabrica", "guarida"];
+export function tieneMedalla(progreso, personaje, mundo) {
+  return progreso.medallas[personaje + ":" + mundo] === true;
+}
+export function contarMedallas(progreso) {
+  return Object.keys(progreso.medallas).length;
+}
+
+// Al terminar una partida: suma las galletas y, si ganó, marca el mundo y la medalla.
+// Devuelve los animalitos que se desbloquearon y si ganó una medalla nueva.
+export function terminarConProgreso(progreso, galletas, mundo, ganada, todos, personaje) {
   const antes = todos.filter((id) => personajeDisponible(progreso, id));
   progreso.galletas += galletas;
   progreso.totalGalletas += galletas;
-  if (ganada) progreso.ganados[mundo] = true;
+  let medallaNueva = false;
+  if (ganada) {
+    progreso.ganados[mundo] = true;
+    medallaNueva = !tieneMedalla(progreso, personaje, mundo);
+    progreso.medallas[personaje + ":" + mundo] = true;
+  }
   guardarProgreso(progreso);
-  return todos.filter((id) => personajeDisponible(progreso, id) && !antes.includes(id));
+  const nuevos = todos.filter((id) => personajeDisponible(progreso, id) && !antes.includes(id));
+  return { nuevos, medallaNueva };
 }

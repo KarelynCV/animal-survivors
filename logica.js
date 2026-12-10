@@ -321,7 +321,8 @@ function distancia(a, b) {
 
 // ===== Crear y avanzar la partida =====
 // "tienda" son los niveles de las mejoras permanentes compradas (vida, patas, iman, fuerza)
-export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}) {
+// "sinFin" en true: al vencer al jefe final la partida sigue, y vuelve más fuerte cada 3 minutos
+export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}, sinFin = false) {
   const datos = PERSONAJES[idPersonaje];
   const n = (id) => tienda[id] || 0;
   const vida = datos.vida + 10 * n("vida");
@@ -337,6 +338,9 @@ export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}) {
     galletasRecogidas: 0,  // las que se suman al banco de la tienda al terminar
     proximoJefe: PRIMER_JEFE,
     jefeFinalLlego: false, // Hienerisa, Zorrevolo o los dos, según el mundo
+    proximoFinal: LLEGA_HIENA, // cuándo llega el jefe final (en el Sin Fin vuelve cada 3 minutos)
+    finalesVencidos: 0,
+    sinFin: sinFin,
     ganada: false,         // true si venció a la Hiena
     nivelesPendientes: 0,  // niveles subidos que aún no han escogido tarjeta
     opciones: null,        // las 3 tarjetas en pantalla (mientras tanto, el juego se pausa)
@@ -533,18 +537,19 @@ function llegaZorro(partida, angulo, vida) {
 
 function aparecerRatas(partida, dt) {
   // ¡Llega el jefe final del mundo! (a los 5:00). En la Guarida llegan los dos, cada uno por un lado.
-  if (!partida.jefeFinalLlego && partida.tiempo >= LLEGA_HIENA) {
+  if (!partida.jefeFinalLlego && partida.tiempo >= partida.proximoFinal) {
     partida.jefeFinalLlego = true;
     const angulo = Math.random() * Math.PI * 2;
+    const mas = 1 + 0.5 * partida.finalesVencidos; // cada vez que vuelve, trae 50% más vida
     if (partida.mundo === "basurero") {
-      llegaHiena(partida, angulo, VIDA_HIENA);
+      llegaHiena(partida, angulo, VIDA_HIENA * mas);
       partida.eventos.push({ tipo: "hiena" });
     } else if (partida.mundo === "fabrica") {
-      llegaZorro(partida, angulo, VIDA_ZORRO);
+      llegaZorro(partida, angulo, VIDA_ZORRO * mas);
       partida.eventos.push({ tipo: "zorro" });
     } else {
-      llegaHiena(partida, angulo, VIDA_DUO);
-      llegaZorro(partida, angulo + Math.PI, VIDA_DUO);
+      llegaHiena(partida, angulo, VIDA_DUO * mas);
+      llegaZorro(partida, angulo + Math.PI, VIDA_DUO * mas);
       partida.eventos.push({ tipo: "duo" });
     }
   }
@@ -571,7 +576,7 @@ function aparecerRatas(partida, dt) {
   partida.proximaRata = Math.max(0.35, 2.5 - t * 0.012);
   // Mientras la Hiena está en el mapa salen menos, para poder concentrarse en esquivar
   if (partida.enemigos.some((e) => FINALES.includes(e.tipo))) partida.proximaRata *= 1.8;
-  const cuantas = t > 240 ? 3 : t > 120 ? 2 : 1;
+  const cuantas = t > 420 ? 4 : t > 240 ? 3 : t > 120 ? 2 : 1; // después de los 7:00 (Sin Fin), de a cuatro
 
   for (let i = 0; i < cuantas; i++) {
     // Aparecen en un círculo alrededor del jugador, fuera de la pantalla
@@ -717,8 +722,16 @@ function danar(partida, e, cantidad) {
     if (e.tipo === "maquina" || ((e.tipo === "hiena" || e.tipo === "zorro") && partida.mundo !== "guarida")) {
       // ¡Ganó el mundo!
       partida.ganada = true;
-      partida.terminada = true;
-      partida.eventos.push({ tipo: "victoria" });
+      partida.finalesVencidos++;
+      if (partida.sinFin) {
+        // En el Sin Fin se sigue jugando: el jefe vuelve en 3 minutos, más fuerte
+        partida.jefeFinalLlego = false;
+        partida.proximoFinal = partida.tiempo + 180;
+        partida.eventos.push({ tipo: "finalVencido", vez: partida.finalesVencidos });
+      } else {
+        partida.terminada = true;
+        partida.eventos.push({ tipo: "victoria" });
+      }
     } else if (e.tipo === "hiena" || e.tipo === "zorro") {
       // En la Guarida: si cae uno, el otro se enfurece; si caen los dos, se fusionan
       const companero = partida.enemigos.find((o) => (o.tipo === "hiena" || o.tipo === "zorro") && o !== e && o.vida > 0);
