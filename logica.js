@@ -1,0 +1,1059 @@
+// logica.js
+// Las reglas del juego, sin nada de dibujo ni de Three.js.
+// Solo trabaja con números (posiciones, vida, tiempo). Por eso después
+// la podemos usar tal cual en el servidor para el multijugador.
+//
+// Cuando pasa algo que se debe ver (un ataque, una rata que muere...), la lógica
+// lo anota en partida.eventos y main.js se encarga de dibujar el efecto.
+
+// ===== Datos de cada protagonista y su ataque básico =====
+// Formas de ataque:
+//   orbita    -> cosas que giran alrededor del personaje
+//   arco      -> golpe en abanico hacia donde mira
+//   cono      -> como el arco, pero más largo y lento (fuego)
+//   proyectil -> dispara algo a la rata más cercana
+//   aura      -> daña a todo lo que esté cerca, todo el tiempo
+//   onda      -> anillo que daña y empuja a todos alrededor
+export const PERSONAJES = {
+  panda:    { nombre: "Panda",      rol: "Tanque",         vida: 150, velocidad: 4,
+              ataque: { forma: "orbita", cantidad: 2, radio: 2.5, giro: 3.2, dano: 15, empuje: 0.6 },
+              especial: { nombre: "Otro bambú", desc: "Un bambú más girando a tu alrededor" } },
+  gato:     { nombre: "Gato",       rol: "Veloz",          vida: 80,  velocidad: 6.5,
+              ataque: { forma: "arco", cada: 0.45, alcance: 3.0, apertura: 2.6, dano: 14 },
+              especial: { nombre: "Arañazo amplio", desc: "Tus arañazos cubren un abanico más ancho" } },
+  pinguino: { nombre: "Pingüino",   rol: "Basquetbolista", vida: 100, velocidad: 5,
+              ataque: { forma: "proyectil", proyectil: "balon", cada: 1.0, rapidez: 12, dano: 12, rebotes: 2 },
+              especial: { nombre: "Rebote extra", desc: "Tus balones rebotan en una rata más" } },
+  capibara: { nombre: "Capibara",   rol: "Apoyo",          vida: 120, velocidad: 4,
+              ataque: { forma: "aura", cada: 0.5, alcance: 3.2, dano: 9, cura: 1.5 },
+              especial: { nombre: "Más calma", desc: "Tu aura te cura más rápido" } },
+  mapache:  { nombre: "Mapache",    rol: "Ladrón",         vida: 100, velocidad: 5.5,
+              ataque: { forma: "proyectil", proyectil: "basura", cada: 0.5, rapidez: 13, dano: 13 },
+              especial: { nombre: "Más basura", desc: "Lanzas una bolita de basura más a la vez" } },
+  pug:      { nombre: "Pug",        rol: "Caótico",        vida: 100, velocidad: 5,
+              ataque: { forma: "onda", cada: 1.2, alcance: 3.6, dano: 22, empuje: 1.4 },
+              especial: { nombre: "Ladrido fuerte", desc: "Tus ladridos empujan más lejos" } },
+  pato:     { nombre: "Pato",       rol: "Control",        vida: 100, velocidad: 5,
+              ataque: { forma: "proyectil", proyectil: "burbuja", cada: 0.65, rapidez: 10, dano: 12, frena: 2 },
+              especial: { nombre: "Burbujas pegajosas", desc: "Tus burbujas frenan un segundo más" } },
+  dino:     { nombre: "Dinosaurio", rol: "Poderoso",       vida: 160, velocidad: 3.8,
+              ataque: { forma: "cono", cada: 1.3, alcance: 4.5, apertura: 1.2, dano: 25 },
+              especial: { nombre: "Fuego grande", desc: "Tu fuego llega más lejos y más ancho" } }
+};
+
+// ===== Poderes especiales =====
+// Cada animalito junta 3 de su objeto y suelta su poder con la tecla E
+export const PODERES = {
+  panda:    { nombre: "Bambuzazo",      objeto: "bambu" },
+  gato:     { nombre: "Salto Cascabel", objeto: "cascabel" },
+  pinguino: { nombre: "Triple de oro",  objeto: "balon" },
+  capibara: { nombre: "Paz zen",        objeto: "manzana" },
+  mapache:  { nombre: "Canecudo",       objeto: "tapa" },
+  pug:      { nombre: "Guauzazo",       objeto: "hueso" },
+  pato:     { nombre: "Piscinazo",      objeto: "flotador" },
+  dino:     { nombre: "Bazucazo",       objeto: "bazuca" }
+};
+export const OBJETOS_PARA_PODER = 3;
+const CADA_OBJETO = 18;       // segundos entre objetos que aparecen en el mapa
+export const RADIO_CUPULA = 2.6; // cúpula del mapache
+const COHETE = { rapidez: 16, radio: 5, dano: 300 }; // bazucazo del dino
+
+const RADIO_MUNDO = 90;      // qué tan lejos se puede caminar desde el centro
+const RADIO_JUGADOR = 0.7;   // tamaño del jugador para los choques
+const RADIO_PROYECTIL = 0.3;
+const MAX_ENEMIGOS = 80;     // tope para que el juego no se ponga lento
+const IMAN = 2.2;            // desde qué tan lejos se vienen las galletas hacia uno
+const REGENERACION = 0.5;    // vida que todos recuperan solitos por segundo
+const CURA_COMIDA = 20;      // vida que da una manzanita o un sanduchito
+const PROB_COMIDA = 0.04;    // probabilidad de que una rata suelte comida (4%)
+
+// Galletas que se necesitan para pasar del nivel n al siguiente
+export const BOMBA_RADIO = 2.2; // para dibujar el círculo de aviso del mismo tamaño
+
+export function galletasParaSubir(nivel) {
+  return 3 + (nivel - 1) * 3; // 3, 6, 9, 12... para que las primeras tarjetas salgan pronto
+}
+
+// ===== Mejoras (las tarjetas que salen al subir de nivel) =====
+// "max" es cuántas veces se puede escoger la misma
+export const MEJORAS = {
+  fuerza:    { nombre: "Más fuerza",      desc: "Tus ataques hacen 20% más daño",       max: 5 },
+  veloz:     { nombre: "Ataque veloz",    desc: "Atacas 12% más seguido",               max: 5 },
+  corazon:   { nombre: "Corazón grande",  desc: "+25 de vida máxima y te cura 25",      max: 5 },
+  patitas:   { nombre: "Patitas rápidas", desc: "Te mueves 10% más rápido",             max: 4 },
+  iman:      { nombre: "Imán",            desc: "Atraes las galletas desde más lejos",  max: 4 },
+  alcance:   { nombre: "Más alcance",     desc: "Tu ataque llega 15% más lejos",        max: 4 },
+  curita:    { nombre: "Curita",          desc: "Recuperas 40% de tu vida",             max: 99 },
+  regenera:  { nombre: "Regeneración",    desc: "Te curas 1 de vida por segundo",       max: 4 },
+  especial:  { max: 4 } // nombre y descripción dependen del personaje
+};
+
+// ===== Enemigos =====
+// "vida" y "rapidez" multiplican los valores de una rata normal en ese momento del juego
+const ENEMIGOS = {
+  rata:   { radio: 0.45, dano: 5, galletas: 1 },
+  sapo:   { radio: 0.55, dano: 8, galletas: 2, vida: 2.2, rapidez: 1, salta: true },        // avanza a saltos
+  cuervo: { radio: 0.4,  dano: 4, galletas: 1, vida: 0.7, rapidez: 1.35, vuela: true },   // vuela en zigzag sobre la basura
+  robot:  { radio: 0.4,  dano: 6, galletas: 1 },                                           // los fabrica la Hiena
+  hiena:  { radio: 1.2,  dano: 20, galletas: 30, jefe: true },                             // la jefa final del Basurero
+  ratota: { radio: 1.0,  dano: 15, galletas: 12, jefe: true } // mini jefe
+};
+const PRIMER_JEFE = 120;   // segundos hasta que llega la primera Ratota
+const CADA_JEFE = 120;     // y luego cada cuánto vuelve
+
+// ===== La Hiena, jefa final del Basurero =====
+const LLEGA_HIENA = 300;   // segundos (5:00)
+const VIDA_HIENA = 1600;
+const BOMBA = { vuelo: 0.7, mecha: 1.4, radio: 2.2, dano: 20 }; // tarda 0.7 s en caer y 1.4 s en explotar
+
+// ===== El mapa: la basura que estorba =====
+// Un número "al azar" que siempre da lo mismo, para que el mapa sea igual
+// en todas las partidas (y para todos los jugadores en multijugador)
+let semilla = 7;
+function azar() {
+  semilla = (semilla * 16807) % 2147483647;
+  return (semilla - 1) / 2147483646;
+}
+
+// Tamaño de cada tipo de basura para los choques
+const RADIO_OBSTACULO = { llanta: 0.8, bolsa: 0.65, caja: 0.7, lata: 0.35 };
+const TIPOS = ["llanta", "bolsa", "caja", "lata", "lata"];
+
+function generarObstaculos() {
+  const lista = [];
+  for (let i = 0; i < 160; i++) {
+    const angulo = azar() * Math.PI * 2;
+    const distancia = 6 + azar() * 88; // el centro queda libre para empezar
+    const tipo = TIPOS[Math.floor(azar() * TIPOS.length)];
+    lista.push({
+      tipo: tipo,
+      x: Math.cos(angulo) * distancia,
+      z: Math.sin(angulo) * distancia,
+      radio: RADIO_OBSTACULO[tipo],
+      giro: azar() * Math.PI * 2,          // para dibujarlo girado
+      variante: Math.floor(azar() * 3)     // por ejemplo, el color de la lata
+    });
+  }
+  return lista;
+}
+export const OBSTACULOS = generarObstaculos();
+
+// Si un círculo (jugador o rata) se metió en un obstáculo, lo saca por el borde.
+// Así uno "resbala" alrededor de la basura en vez de atravesarla.
+function sacarDeObstaculos(cosa, radio) {
+  for (const o of OBSTACULOS) {
+    const dx = cosa.x - o.x;
+    const dz = cosa.z - o.z;
+    const distancia = Math.sqrt(dx * dx + dz * dz) || 0.01;
+    const minimo = radio + o.radio;
+    if (distancia < minimo) {
+      cosa.x = o.x + (dx / distancia) * minimo;
+      cosa.z = o.z + (dz / distancia) * minimo;
+    }
+  }
+}
+
+function distancia(a, b) {
+  return Math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
+}
+
+// ===== Crear y avanzar la partida =====
+export function crearPartida(idPersonaje) {
+  const datos = PERSONAJES[idPersonaje];
+  return {
+    tiempo: 0,             // segundos sobrevividos
+    terminada: false,
+    proximaRata: 1.5,      // en cuántos segundos aparece la siguiente rata
+    siguienteId: 1,        // cada cosa (rata, galleta, proyectil) tiene un número único
+    ratasVencidas: 0,
+    proximoJefe: PRIMER_JEFE,
+    hienaLlego: false,
+    ganada: false,         // true si venció a la Hiena
+    nivelesPendientes: 0,  // niveles subidos que aún no han escogido tarjeta
+    opciones: null,        // las 3 tarjetas en pantalla (mientras tanto, el juego se pausa)
+    jugador: {
+      personaje: idPersonaje,
+      x: 0,
+      z: 0,
+      angulo: 0,           // hacia dónde mira
+      vida: datos.vida,
+      vidaMax: datos.vida,
+      velocidad: datos.velocidad,
+      caminando: false,
+      golpeado: 0,         // tiempo que le queda parpadeando tras un golpe
+      galletas: 0,         // las que tiene ahora (se riegan si lo muerden)
+      experiencia: 0,      // galletas recogidas en este nivel (nunca se pierde)
+      nivel: 1,
+      recargaAtaque: 0.5,  // segundos para el siguiente ataque
+      orbitas: [],         // posiciones de lo que gira alrededor (panda)
+      velocidadBase: datos.velocidad,
+      mejoras: {},         // cuántas veces ha escogido cada tarjeta
+      objetos: 0,          // objetos juntados para el poder especial (3 = listo)
+      // Cuánto le queda a cada efecto de los poderes (en segundos)
+      fuerte: 0,           // panda: doble daño
+      salto: 0,            // gato: en el aire
+      rapido: 0,           // gato: corre más rápido al caer
+      punteria: 0,         // pingüino: los balones persiguen
+      zen: 0,              // capibara: calma
+      cupula: 0,           // mapache: protegido
+      ola: 0,              // pato: surfeando
+      olaX: 0, olaZ: 0     // hacia dónde va la ola
+    },
+    enemigos: [],
+    galletas: [],
+    comidas: [],           // manzanitas y sanduchitos que curan
+    proyectiles: [],
+    bombas: [],            // bombas de la Hiena (caen, avisan y explotan)
+    objetos: [],           // objetos del poder especial tirados en el mapa
+    proximoObjeto: 8,      // en cuántos segundos aparece el siguiente
+    cohetes: [],           // bazucazos del dino en el aire
+    eventos: []            // lo que pasó en este paso, para dibujar efectos
+  };
+}
+
+// Avanza la partida "dt" segundos. "entrada" dice hacia dónde quiere ir el jugador.
+export function actualizar(partida, entrada, dt) {
+  partida.eventos = [];
+  if (partida.terminada || partida.opciones) return; // pausado mientras escoge tarjeta
+  partida.tiempo += dt;
+  if (entrada.poder) usarPoder(partida);
+  moverJugador(partida.jugador, entrada, dt);
+  aparecerRatas(partida, dt);
+  moverEnemigos(partida, dt);
+  actualizarPoderes(partida, dt);
+  moverCohetes(partida, dt);
+  atacar(partida, dt);
+  moverProyectiles(partida, dt);
+  atacarHiena(partida, dt);
+  moverBombas(partida, dt);
+  morder(partida, dt);
+  moverGalletas(partida, dt);
+  recogerComida(partida, dt);
+  moverObjetos(partida, dt);
+  quitarVencidas(partida);
+  if (partida.nivelesPendientes > 0 && !partida.terminada) sacarOpciones(partida);
+}
+
+function moverJugador(j, entrada, dt) {
+  const largo = Math.sqrt(entrada.dx * entrada.dx + entrada.dz * entrada.dz);
+  j.caminando = largo > 0;
+  const rapidez = j.velocidad * (j.rapido > 0 ? 1.5 : 1);
+  if (j.ola > 0) {
+    // El pato va encima de la ola: avanza solo y rapidito hacia donde iba
+    j.x += j.olaX * 9 * dt;
+    j.z += j.olaZ * 9 * dt;
+    j.caminando = true;
+  } else if (j.caminando) {
+    j.x += (entrada.dx / largo) * rapidez * dt;
+    j.z += (entrada.dz / largo) * rapidez * dt;
+    j.angulo = Math.atan2(entrada.dx, entrada.dz);
+  }
+
+  // La basura estorba
+  sacarDeObstaculos(j, RADIO_JUGADOR);
+
+  // No salirse del mundo
+  const lejos = Math.sqrt(j.x * j.x + j.z * j.z);
+  if (lejos > RADIO_MUNDO) {
+    j.x *= RADIO_MUNDO / lejos;
+    j.z *= RADIO_MUNDO / lejos;
+  }
+
+  j.golpeado = Math.max(0, j.golpeado - dt);
+
+  // Todos se curan solitos poquito a poco (más con la tarjeta Regeneración)
+  const cura = REGENERACION + (j.mejoras.regenera || 0);
+  j.vida = Math.min(j.vidaMax, j.vida + cura * dt);
+}
+
+function crearEnemigo(partida, tipo, x, z, vida, velocidad) {
+  const datos = ENEMIGOS[tipo];
+  return {
+    id: partida.siguienteId++,
+    tipo: tipo,
+    x: x,
+    z: z,
+    angulo: 0,
+    velocidad: velocidad,
+    vida: vida,
+    vidaMax: vida,
+    radio: datos.radio,
+    dano: datos.dano,
+    galletas: datos.galletas,
+    jefe: datos.jefe || false,
+    vuela: datos.vuela || false,
+    salta: datos.salta || false,
+    fase: Math.random() * 6, // para que no todos zigzagueen o salten al mismo tiempo
+    enSalto: 0,              // para dibujar el salto del sapo (0 = en el piso, 1 = arriba)
+    recargaMordida: 0,  // tiempo para poder volver a morder
+    lenta: 0,           // tiempo que le queda frenada (burbujas del pato)
+    aturdida: 0,        // tiempo que le queda quieta (cascabel del gato)
+    huye: 0,            // tiempo que le queda huyendo (guauzazo del pug)
+    golpeOrbita: 0,     // para que el bambú no la golpee en cada cuadro
+    golpeada: 0         // para dibujar que la golpearon
+  };
+}
+
+// Qué enemigo sale: al principio solo ratas; desde los 45 s también sapos y desde 1:15 cuervos
+function escogerTipo(t) {
+  const r = Math.random();
+  if (t > 75 && r < 0.2) return "cuervo";
+  if (t > 45 && r < 0.4) return "sapo";
+  return "rata";
+}
+
+function aparecerRatas(partida, dt) {
+  // ¡Llega la Hiena!
+  if (!partida.hienaLlego && partida.tiempo >= LLEGA_HIENA) {
+    partida.hienaLlego = true;
+    const angulo = Math.random() * Math.PI * 2;
+    const hiena = crearEnemigo(partida, "hiena",
+      partida.jugador.x + Math.cos(angulo) * 16, partida.jugador.z + Math.sin(angulo) * 16, VIDA_HIENA, 2.3);
+    hiena.recargaBomba = 2;     // segundos para la próxima tanda de bombas
+    hiena.recargaRobots = 5;    // segundos para la próxima tanda de robots
+    hiena.furiosa = false;
+    hiena.riendo = 0;           // para dibujar que se está riendo
+    partida.enemigos.push(hiena);
+    partida.eventos.push({ tipo: "hiena" });
+  }
+
+  // ¡Llega la Ratota!
+  if (partida.tiempo >= partida.proximoJefe) {
+    partida.proximoJefe += CADA_JEFE;
+    const angulo = Math.random() * Math.PI * 2;
+    const vida = 350 + partida.tiempo * 2;
+    partida.enemigos.push(crearEnemigo(partida, "ratota",
+      partida.jugador.x + Math.cos(angulo) * 16, partida.jugador.z + Math.sin(angulo) * 16, vida, 2.1));
+    partida.eventos.push({ tipo: "jefe" });
+  }
+
+  partida.proximaRata -= dt;
+  if (partida.proximaRata > 0 || partida.enemigos.length >= MAX_ENEMIGOS) return;
+
+  // Empieza suave (una rata cada 2.5 s) y poco a poco salen más seguido,
+  // hasta una cada 0.35 s hacia los 3 minutos. Después de los 2 minutos salen de a dos, y de a tres después de los 4.
+  const t = partida.tiempo;
+  partida.proximaRata = Math.max(0.35, 2.5 - t * 0.012);
+  // Mientras la Hiena está en el mapa salen menos, para poder concentrarse en esquivar
+  if (partida.enemigos.some((e) => e.tipo === "hiena")) partida.proximaRata *= 1.8;
+  const cuantas = t > 240 ? 3 : t > 120 ? 2 : 1;
+
+  for (let i = 0; i < cuantas; i++) {
+    // Aparecen en un círculo alrededor del jugador, fuera de la pantalla
+    const angulo = Math.random() * Math.PI * 2;
+    const lejos = 18 + Math.random() * 4;
+    // Al principio son débiles y más lentas que cualquier animalito; con el tiempo se ponen bravas
+    // Después de los 3 minutos se ponen bravas de verdad: más resistentes y casi tan rápidas como uno
+    const vida = 15 + t * 0.12 + Math.max(0, t - 180) * 0.2;
+    const velocidad = 1.8 + Math.min(t * 0.006, 1.2) + Math.min(Math.max(0, t - 180) * 0.008, 1.6) + Math.random() * 0.3;
+    const tipo = escogerTipo(t);
+    const datos = ENEMIGOS[tipo];
+    partida.enemigos.push(crearEnemigo(partida, tipo,
+      partida.jugador.x + Math.cos(angulo) * lejos, partida.jugador.z + Math.sin(angulo) * lejos,
+      vida * (datos.vida || 1), velocidad * (datos.rapidez || 1)));
+  }
+}
+
+function moverEnemigos(partida, dt) {
+  const j = partida.jugador;
+  const lista = partida.enemigos;
+
+  // Cada enemigo va hacia el jugador (más despacio si está frenado)
+  for (const e of lista) {
+    const dx = j.x - e.x;
+    const dz = j.z - e.z;
+    const lejos = Math.sqrt(dx * dx + dz * dz) || 1;
+    let rapidez = e.lenta > 0 ? e.velocidad * 0.45 : e.velocidad;
+    let haciaX = dx / lejos;
+    let haciaZ = dz / lejos;
+    e.fase += dt;
+    if (j.zen > 0 && lejos < 6) rapidez *= 0.4;    // la calma de la capibara las frena
+    if (e.aturdida > 0) rapidez = 0;               // aturdida por el cascabel: no se mueve
+    if (e.huye > 0) { haciaX = -haciaX; haciaZ = -haciaZ; } // asustada por el guauzazo
+
+    if (e.tipo === "hiena") {
+      // La Hiena no se pega a uno: le gusta quedarse a media distancia tirando bombas
+      if (lejos < 5) rapidez *= 0.3;
+      e.riendo = Math.max(0, e.riendo - dt);
+    }
+    if (e.salta) {
+      // El sapo salta 0.45 s (rapidito) y descansa 0.55 s
+      const ciclo = e.fase % 1;
+      const saltando = ciclo < 0.45;
+      e.enSalto = saltando ? Math.sin((ciclo / 0.45) * Math.PI) : 0;
+      rapidez = saltando ? rapidez * 2.2 : 0;
+    }
+    if (e.vuela) {
+      // El cuervo zigzaguea: se mueve un poco de lado a lado mientras avanza
+      const lado = Math.sin(e.fase * 4) * 0.7;
+      haciaX += -dz / lejos * lado;
+      haciaZ += dx / lejos * lado;
+      const largo = Math.sqrt(haciaX * haciaX + haciaZ * haciaZ);
+      haciaX /= largo;
+      haciaZ /= largo;
+    }
+
+    e.x += haciaX * rapidez * dt;
+    e.z += haciaZ * rapidez * dt;
+    e.angulo = Math.atan2(dx, dz);
+    e.lenta = Math.max(0, e.lenta - dt);
+    e.aturdida = Math.max(0, e.aturdida - dt);
+    e.huye = Math.max(0, e.huye - dt);
+    e.golpeada = Math.max(0, e.golpeada - dt);
+    e.golpeOrbita = Math.max(0, e.golpeOrbita - dt);
+    e.recargaMordida = Math.max(0, e.recargaMordida - dt);
+  }
+
+  // Que no se amontonen todas en el mismo punto: se empujan entre ellas
+  for (let a = 0; a < lista.length; a++) {
+    for (let b = a + 1; b < lista.length; b++) {
+      const dx = lista[b].x - lista[a].x;
+      const dz = lista[b].z - lista[a].z;
+      const lejos = Math.sqrt(dx * dx + dz * dz) || 0.01;
+      const minimo = lista[a].radio + lista[b].radio;
+      if (lejos < minimo) {
+        const empuje = (minimo - lejos) / 2;
+        lista[a].x -= (dx / lejos) * empuje;
+        lista[a].z -= (dz / lejos) * empuje;
+        lista[b].x += (dx / lejos) * empuje;
+        lista[b].z += (dz / lejos) * empuje;
+      }
+    }
+  }
+
+  // A las ratas también les estorba la basura
+  // (los cuervos vuelan por encima, a ellos no)
+  for (const e of lista) if (!e.vuela) sacarDeObstaculos(e, e.radio);
+}
+
+// ===== Ataques =====
+function danar(partida, e, cantidad) {
+  if (e.vida <= 0) return;
+  // Paz zen: el punto débil del jefe queda marcado y recibe el doble
+  if (e.jefe && partida.jugador.zen > 0) cantidad *= 2;
+  e.vida -= cantidad;
+  e.golpeada = 0.15;
+  if (e.vida <= 0) {
+    partida.ratasVencidas++;
+    if (e.tipo === "hiena") {
+      // ¡Ganó el Basurero!
+      partida.ganada = true;
+      partida.terminada = true;
+      partida.eventos.push({ tipo: "victoria" });
+    }
+    partida.eventos.push({ tipo: "vencida", x: e.x, z: e.z, jefe: e.jefe, enemigo: e.tipo });
+    // Suelta galletas (la Ratota suelta un montón alrededor)
+    for (let i = 0; i < e.galletas; i++) {
+      const angulo = (i / e.galletas) * Math.PI * 2;
+      const lejos = e.galletas > 1 ? 1.2 : 0;
+      partida.galletas.push({ id: partida.siguienteId++, x: e.x + Math.cos(angulo) * lejos,
+                              z: e.z + Math.sin(angulo) * lejos, regada: false, edad: 0 });
+    }
+    // La Ratota suelta un objeto del poder especial
+    if (e.tipo === "ratota") soltarObjeto(partida, e.x + 1, e.z);
+    // A veces suelta comidita (la Ratota siempre)
+    if (e.jefe || Math.random() < PROB_COMIDA) {
+      partida.comidas.push({ id: partida.siguienteId++, tipo: Math.random() < 0.5 ? "manzana" : "sanduche",
+                             x: e.x, z: e.z, edad: 0 });
+    }
+  }
+}
+
+function rataMasCercana(partida, desde, maximo, excepto = null) {
+  let mejor = null;
+  let mejorDistancia = maximo;
+  for (const e of partida.enemigos) {
+    if (e.vida <= 0 || e === excepto) continue;
+    const d = distancia(desde, e) - e.radio; // los grandes (como la Hiena) se alcanzan desde más lejos
+    if (d < mejorDistancia) {
+      mejor = e;
+      mejorDistancia = d;
+    }
+  }
+  return mejor;
+}
+
+// ¿La rata está dentro del abanico que sale del jugador hacia donde mira?
+function dentroDelAbanico(j, e, alcance, apertura, direccion) {
+  const d = distancia(j, e);
+  if (d > alcance + e.radio) return false;
+  let diferencia = Math.atan2(e.x - j.x, e.z - j.z) - direccion;
+  diferencia = Math.atan2(Math.sin(diferencia), Math.cos(diferencia));
+  return Math.abs(diferencia) < apertura / 2 || d < RADIO_JUGADOR + e.radio;
+}
+
+// Varias ratas, de la más cercana a la más lejana
+function ratasMasCercanas(partida, desde, maximo, cuantas) {
+  return partida.enemigos
+    .filter((e) => e.vida > 0 && distancia(desde, e) < maximo)
+    .sort((a, b) => distancia(desde, a) - distancia(desde, b))
+    .slice(0, cuantas);
+}
+
+// El ataque del personaje con todas sus mejoras aplicadas
+export function ataqueDe(j) {
+  const a = { ...PERSONAJES[j.personaje].ataque };
+  const n = (id) => j.mejoras[id] || 0;
+  a.dano *= 1 + 0.2 * n("fuerza");
+  if (j.fuerte > 0) a.dano *= 2; // después del Bambuzazo
+  if (a.cada) a.cada *= Math.pow(0.88, n("veloz"));
+  if (a.giro) a.giro *= 1 + 0.15 * n("veloz");
+  if (a.alcance) a.alcance *= 1 + 0.15 * n("alcance");
+  if (a.radio) a.radio *= 1 + 0.1 * n("alcance");
+  if (a.rapidez) a.rapidez *= 1 + 0.15 * n("alcance");
+  a.disparos = 1;
+  const e = n("especial");
+  if (a.forma === "orbita") a.cantidad += e;
+  if (a.forma === "arco") a.apertura *= 1 + 0.25 * e;
+  if (a.forma === "cono") { a.apertura *= 1 + 0.2 * e; a.alcance += 0.5 * e; }
+  if (a.forma === "aura") a.cura += e;
+  if (a.forma === "onda") a.empuje += 0.6 * e;
+  if (a.proyectil === "balon") a.rebotes += e;
+  if (a.proyectil === "basura") a.disparos += e;
+  if (a.proyectil === "burbuja") a.frena += e;
+  return a;
+}
+
+function atacar(partida, dt) {
+  const j = partida.jugador;
+  const ataque = ataqueDe(j);
+
+  // Las órbitas giran siempre y golpean lo que tocan
+  if (ataque.forma === "orbita") {
+    j.orbitas = [];
+    for (let i = 0; i < ataque.cantidad; i++) {
+      const angulo = partida.tiempo * ataque.giro + (i * Math.PI * 2) / ataque.cantidad;
+      j.orbitas.push({ x: j.x + Math.sin(angulo) * ataque.radio, z: j.z + Math.cos(angulo) * ataque.radio, angulo: angulo });
+    }
+    for (const e of partida.enemigos) {
+      if (e.golpeOrbita > 0) continue;
+      for (const o of j.orbitas) {
+        if (distancia(o, e) < 0.9 + e.radio) { // el bambú es largo: golpea en un área amplia
+          danar(partida, e, ataque.dano);
+          e.golpeOrbita = 0.5;
+          // El bambú la empuja hacia afuera (a la Ratota casi no la mueve)
+          const lejos = distancia(j, e) || 1;
+          const empuje = e.jefe ? ataque.empuje * 0.15 : ataque.empuje;
+          e.x += ((e.x - j.x) / lejos) * empuje;
+          e.z += ((e.z - j.z) / lejos) * empuje;
+          break;
+        }
+      }
+    }
+    return;
+  }
+
+  // El aura de la capibara además la cura poquito a poco
+  if (ataque.forma === "aura") {
+    j.vida = Math.min(j.vidaMax, j.vida + ataque.cura * dt);
+  }
+
+  j.recargaAtaque -= dt;
+  if (j.recargaAtaque > 0) return;
+
+  if (ataque.forma === "proyectil") {
+    const objetivos = ratasMasCercanas(partida, j, 14, ataque.disparos);
+    if (objetivos.length === 0) return; // sin ratas cerca, espera
+    // Si hay un jefe a tiro, uno de cada dos disparos va directo a él
+    const jefe = partida.enemigos.find((e) => e.jefe && e.vida > 0 && distancia(j, e) < 14);
+    j.turnoJefe = !j.turnoJefe;
+    if (jefe && j.turnoJefe && objetivos[0] !== jefe) objetivos[0] = jefe;
+    for (let i = 0; i < ataque.disparos; i++) {
+      const objetivo = objetivos[i % objetivos.length];
+      // Si hay menos ratas que disparos, los extra salen un poquito abiertos
+      const abierto = i >= objetivos.length ? (i % 2 === 0 ? 0.3 : -0.3) : 0;
+      const direccion = Math.atan2(objetivo.x - j.x, objetivo.z - j.z) + abierto;
+      if (i === 0) partida.eventos.push({ tipo: "disparo", proyectil: ataque.proyectil });
+      partida.proyectiles.push({
+        id: partida.siguienteId++,
+        tipo: ataque.proyectil,
+        x: j.x, z: j.z,
+        vx: Math.sin(direccion) * ataque.rapidez,
+        vz: Math.cos(direccion) * ataque.rapidez,
+        dano: ataque.dano,
+        rebotes: ataque.rebotes || 0,
+        frena: ataque.frena || 0,
+        vida: 1.6,          // segundos antes de desaparecer
+        ultimo: null        // la última rata que golpeó (para no repetirla al rebotar)
+      });
+    }
+    j.recargaAtaque = ataque.cada;
+    return;
+  }
+
+  // Los golpes hacia el frente apuntan solos a la rata más cercana
+  let direccion = j.angulo;
+  if (ataque.forma === "arco" || ataque.forma === "cono") {
+    const objetivo = rataMasCercana(partida, j, ataque.alcance + 1.5);
+    if (!objetivo) return; // sin ratas cerca, espera
+    direccion = Math.atan2(objetivo.x - j.x, objetivo.z - j.z);
+  }
+
+  // Ataques alrededor o hacia el frente
+  j.recargaAtaque = ataque.cada;
+  partida.eventos.push({ tipo: "ataque", forma: ataque.forma, x: j.x, z: j.z, angulo: direccion,
+                         alcance: ataque.alcance, apertura: ataque.apertura });
+  for (const e of partida.enemigos) {
+    if (ataque.forma === "aura" || ataque.forma === "onda") {
+      const d = distancia(j, e);
+      if (d < ataque.alcance + e.radio) {
+        danar(partida, e, ataque.dano);
+        if (ataque.empuje) {
+          // La onda del pug las empuja lejos (a la Ratota casi no la mueve)
+          const lejos = d || 1;
+          const empuje = e.jefe ? ataque.empuje * 0.15 : ataque.empuje;
+          e.x += ((e.x - j.x) / lejos) * empuje;
+          e.z += ((e.z - j.z) / lejos) * empuje;
+        }
+      }
+    } else if (dentroDelAbanico(j, e, ataque.alcance, ataque.apertura, direccion)) {
+      danar(partida, e, ataque.dano);
+    }
+  }
+}
+
+function moverProyectiles(partida, dt) {
+  const j = partida.jugador;
+  for (const p of partida.proyectiles) {
+    // El balón dorado (y todos los balones durante el Triple de oro) persiguen a su objetivo
+    if (p.tipo === "dorado" || (p.tipo === "balon" && j.punteria > 0)) {
+      const objetivo = rataMasCercana(partida, p, 10, p.ultimo);
+      if (objetivo) {
+        const dx = objetivo.x - p.x;
+        const dz = objetivo.z - p.z;
+        const lejos = Math.sqrt(dx * dx + dz * dz) || 1;
+        const rapidez = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
+        p.vx = (dx / lejos) * rapidez;
+        p.vz = (dz / lejos) * rapidez;
+      }
+    }
+    p.x += p.vx * dt;
+    p.z += p.vz * dt;
+    p.vida -= dt;
+
+    // La basura del mapa también detiene los proyectiles
+    if (p.tipo !== "dorado") { // el dorado pasa por encima de la basura
+      for (const o of OBSTACULOS) {
+        if (distancia(p, o) < o.radio + RADIO_PROYECTIL) p.vida = 0;
+      }
+    }
+
+    for (const e of partida.enemigos) {
+      if (p.vida <= 0) break;
+      if (e.vida <= 0 || e === p.ultimo) continue;
+      if (distancia(p, e) < RADIO_PROYECTIL + e.radio) {
+        danar(partida, e, p.dano);
+        if (p.frena) e.lenta = p.frena;
+        partida.eventos.push({ tipo: "impacto", proyectil: p.tipo, x: e.x, z: e.z });
+        p.ultimo = e;
+        // ¿Rebota hacia otra rata? (balones del pingüino)
+        const siguiente = p.rebotes > 0 ? rataMasCercana(partida, e, p.tipo === "dorado" ? 10 : 6, e) : null;
+        if (siguiente) {
+          p.rebotes--;
+          const dx = siguiente.x - p.x;
+          const dz = siguiente.z - p.z;
+          const lejos = Math.sqrt(dx * dx + dz * dz) || 1;
+          const rapidez = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
+          p.vx = (dx / lejos) * rapidez;
+          p.vz = (dz / lejos) * rapidez;
+          p.vida = 1.2;
+        } else {
+          p.vida = 0;
+        }
+      }
+    }
+  }
+  partida.proyectiles = partida.proyectiles.filter((p) => p.vida > 0);
+}
+
+// ===== Ataques de la Hiena =====
+function atacarHiena(partida, dt) {
+  const h = partida.enemigos.find((e) => e.tipo === "hiena" && e.vida > 0);
+  if (!h) return;
+  const j = partida.jugador;
+
+  // Con la mitad de la vida se enfurece
+  if (!h.furiosa && h.vida < h.vidaMax / 2) {
+    h.furiosa = true;
+    partida.eventos.push({ tipo: "furia" });
+  }
+
+  // Bombas: caen cerca del jugador
+  h.recargaBomba -= dt;
+  if (h.recargaBomba <= 0) {
+    h.recargaBomba = h.furiosa ? 2 : 3;
+    const cuantas = h.furiosa ? 5 : 3;
+    for (let i = 0; i < cuantas; i++) {
+      // La primera va justo donde está el jugador; las otras, un poquito alrededor
+      const angulo = Math.random() * Math.PI * 2;
+      const lejos = i === 0 ? 0 : 1.5 + Math.random() * 2.5;
+      partida.bombas.push({
+        id: partida.siguienteId++,
+        desdeX: h.x, desdeZ: h.z,       // de dónde la tiró (para dibujar el vuelo)
+        x: j.x + Math.cos(angulo) * lejos,
+        z: j.z + Math.sin(angulo) * lejos,
+        vuelo: BOMBA.vuelo,
+        mecha: BOMBA.mecha
+      });
+    }
+    h.riendo = 0.8;
+    partida.eventos.push({ tipo: "risa" });
+  }
+
+  // Robots: saca cuatro robotcitos de chatarra a su alrededor
+  h.recargaRobots -= dt;
+  if (h.recargaRobots <= 0) {
+    h.recargaRobots = h.furiosa ? 6 : 8;
+    for (let i = 0; i < 4; i++) {
+      const angulo = (i / 4) * Math.PI * 2;
+      partida.enemigos.push(crearEnemigo(partida, "robot",
+        h.x + Math.cos(angulo) * 2, h.z + Math.sin(angulo) * 2, 30 + partida.tiempo * 0.05, 3.2));
+    }
+    partida.eventos.push({ tipo: "robots", x: h.x, z: h.z });
+  }
+}
+
+function moverBombas(partida, dt) {
+  const j = partida.jugador;
+  for (const b of partida.bombas) {
+    if (b.vuelo > 0) {
+      b.vuelo -= dt;      // todavía va por el aire
+      continue;
+    }
+    b.mecha -= dt;        // ya cayó: la mecha se va quemando
+    if (b.mecha <= 0) {
+      b.exploto = true;
+      partida.eventos.push({ tipo: "explosion", x: b.x, z: b.z, radio: BOMBA.radio });
+      // Canecudo: la bomba que cae sobre la cúpula rebota y le pega a la Hiena
+      if (j.cupula > 0 && distancia(j, b) < RADIO_CUPULA + 0.5) {
+        const h = partida.enemigos.find((e) => e.tipo === "hiena" && e.vida > 0);
+        if (h) {
+          danar(partida, h, 40);
+          partida.eventos.push({ tipo: "explosion", x: h.x, z: h.z, radio: 1.5 });
+        }
+        continue;
+      }
+      if (distancia(j, b) < BOMBA.radio + RADIO_JUGADOR && !intocable(j)) {
+        j.vida -= BOMBA.dano;
+        if (j.golpeado <= 0 && j.galletas > 0) regarGalletas(partida, Math.min(3, j.galletas));
+        j.golpeado = 0.4;
+      }
+      // ¡Las bombas también les hacen daño a las ratas que estén cerca!
+      for (const e of partida.enemigos) {
+        if (e.tipo !== "hiena" && distancia(e, b) < BOMBA.radio + e.radio) danar(partida, e, 40);
+      }
+    }
+  }
+  partida.bombas = partida.bombas.filter((b) => !b.exploto);
+  if (j.vida <= 0) {
+    j.vida = 0;
+    partida.terminada = true;
+  }
+}
+
+// ===== Mordidas: quitan vida y riegan galletas =====
+function morder(partida, dt) {
+  const j = partida.jugador;
+  for (const e of partida.enemigos) {
+    if (e.vida <= 0 || e.recargaMordida > 0 || e.aturdida > 0 || intocable(j)) continue;
+    if (distancia(j, e) < RADIO_JUGADOR + e.radio) {
+      j.vida -= e.dano;
+      e.recargaMordida = 1;
+      // Si no estaba parpadeando, se le riegan hasta 3 galletas
+      if (j.golpeado <= 0 && j.galletas > 0) regarGalletas(partida, Math.min(3, j.galletas));
+      j.golpeado = 0.4;
+      partida.eventos.push({ tipo: "mordida", x: j.x, z: j.z });
+    }
+  }
+  if (j.vida <= 0) {
+    j.vida = 0;
+    partida.terminada = true;
+  }
+}
+
+function regarGalletas(partida, cuantas) {
+  const j = partida.jugador;
+  j.galletas -= cuantas;
+  for (let i = 0; i < cuantas; i++) {
+    const angulo = Math.random() * Math.PI * 2;
+    const lejos = 2.6 + Math.random() * 1.2; // caen fuera del imán para tener que ir por ellas
+    partida.galletas.push({
+      id: partida.siguienteId++,
+      x: j.x + Math.cos(angulo) * lejos,
+      z: j.z + Math.sin(angulo) * lejos,
+      regada: true,   // las regadas desaparecen si no las recoges rápido
+      edad: 0
+    });
+  }
+}
+
+// ===== Galletas: el imán las atrae y al tocarlas se recogen =====
+function moverGalletas(partida, dt) {
+  const j = partida.jugador;
+  for (const g of partida.galletas) {
+    g.edad += dt;
+    const d = distancia(j, g);
+    const lista = !g.regada || g.edad > 0.6; // las regadas tardan un poquito en poderse recoger
+    if (lista && d < IMAN * (1 + 0.5 * (j.mejoras.iman || 0))) {
+      const rapidez = 9 * dt;
+      g.x += ((j.x - g.x) / (d || 1)) * Math.min(rapidez, d);
+      g.z += ((j.z - g.z) / (d || 1)) * Math.min(rapidez, d);
+    }
+    if (lista && distancia(j, g) < 0.6) {
+      g.recogida = true;
+      j.galletas++;
+      partida.eventos.push({ tipo: "galleta" });
+      j.experiencia++;
+      if (j.experiencia >= galletasParaSubir(j.nivel)) {
+        j.experiencia -= galletasParaSubir(j.nivel);
+        j.nivel++;
+        partida.nivelesPendientes++;
+        partida.eventos.push({ tipo: "nivel", nivel: j.nivel });
+      }
+    }
+  }
+  partida.galletas = partida.galletas.filter((g) => !g.recogida && !(g.regada && g.edad > 6));
+}
+
+// ===== Comidita: cura al tocarla (el imán no la atrae, toca ir por ella) =====
+function recogerComida(partida, dt) {
+  const j = partida.jugador;
+  for (const c of partida.comidas) {
+    c.edad += dt;
+    if (distancia(j, c) < 0.9) {
+      c.comida = true;
+      j.vida = Math.min(j.vidaMax, j.vida + CURA_COMIDA);
+      partida.eventos.push({ tipo: "comida", x: c.x, z: c.z });
+    }
+  }
+  // Si nadie la recoge en 25 segundos, desaparece
+  partida.comidas = partida.comidas.filter((c) => !c.comida && c.edad < 25);
+}
+
+function quitarVencidas(partida) {
+  partida.enemigos = partida.enemigos.filter((e) => e.vida > 0);
+}
+
+// ===== Poderes especiales =====
+// En el aire (gato), en la cúpula (mapache) o surfeando (pato) no le hacen daño
+function intocable(j) {
+  return j.salto > 0 || j.cupula > 0 || j.ola > 0;
+}
+
+function soltarObjeto(partida, x, z) {
+  const o = { id: partida.siguienteId++, x: x, z: z, edad: 0 };
+  sacarDeObstaculos(o, 0.5);
+  partida.objetos.push(o);
+}
+
+// Los objetos aparecen de vez en cuando cerca del jugador; al tocarlos se juntan
+function moverObjetos(partida, dt) {
+  const j = partida.jugador;
+  partida.proximoObjeto -= dt;
+  if (partida.proximoObjeto <= 0) {
+    partida.proximoObjeto = CADA_OBJETO;
+    if (partida.objetos.length < 3) {
+      const angulo = Math.random() * Math.PI * 2;
+      const lejos = 5 + Math.random() * 6;
+      soltarObjeto(partida, j.x + Math.cos(angulo) * lejos, j.z + Math.sin(angulo) * lejos);
+    }
+  }
+  for (const o of partida.objetos) {
+    o.edad += dt;
+    if (j.objetos < OBJETOS_PARA_PODER && distancia(j, o) < 1.0) {
+      o.recogido = true;
+      j.objetos++;
+      partida.eventos.push({ tipo: j.objetos === OBJETOS_PARA_PODER ? "poderListo" : "objeto", x: o.x, z: o.z });
+    }
+  }
+  // Si nadie los recoge en 40 segundos, desaparecen
+  partida.objetos = partida.objetos.filter((o) => !o.recogido && o.edad < 40);
+}
+
+// Empuja a un enemigo lejos de un punto (a los jefes casi no los mueve)
+function empujar(e, desde, cuanto) {
+  const lejos = distancia(desde, e) || 1;
+  const fuerza = e.jefe ? cuanto * 0.15 : cuanto;
+  e.x += ((e.x - desde.x) / lejos) * fuerza;
+  e.z += ((e.z - desde.z) / lejos) * fuerza;
+}
+
+function usarPoder(partida) {
+  const j = partida.jugador;
+  if (j.objetos < OBJETOS_PARA_PODER || j.salto > 0 || j.ola > 0) return;
+  j.objetos = 0;
+  const quien = j.personaje;
+  const ataque = ataqueDe(j);
+  partida.eventos.push({ tipo: "poder", personaje: quien, nombre: PODERES[quien].nombre, x: j.x, z: j.z, angulo: j.angulo });
+
+  if (quien === "panda") {
+    // Bambuzazo: onda que daña y empuja, y 8 s de golpes al doble
+    for (const e of partida.enemigos) {
+      if (distancia(j, e) < 6 + e.radio) {
+        danar(partida, e, 60);
+        empujar(e, j, 3);
+      }
+    }
+    j.fuerte = 8;
+  } else if (quien === "gato") {
+    j.salto = 1.0; // al caer aturde (ver actualizarPoderes)
+  } else if (quien === "pinguino") {
+    // Triple de oro: un balón dorado que persigue y rebota 10 veces
+    const jefe = partida.enemigos.find((e) => e.jefe && e.vida > 0 && distancia(j, e) < 16);
+    const objetivo = jefe || rataMasCercana(partida, j, 16);
+    const direccion = objetivo ? Math.atan2(objetivo.x - j.x, objetivo.z - j.z) : j.angulo;
+    partida.proyectiles.push({
+      id: partida.siguienteId++, tipo: "dorado", x: j.x, z: j.z,
+      vx: Math.sin(direccion) * 14, vz: Math.cos(direccion) * 14,
+      dano: ataque.dano * 3, rebotes: 10, frena: 0, vida: 3, ultimo: null
+    });
+    j.punteria = 6;
+  } else if (quien === "capibara") {
+    j.zen = 10;
+  } else if (quien === "mapache") {
+    j.cupula = 5;
+  } else if (quien === "pug") {
+    // Guauzazo: los pequeños desaparecen y los demás salen corriendo
+    for (const e of partida.enemigos) {
+      if (distancia(j, e) > 16) continue;
+      if (e.jefe) {
+        danar(partida, e, 40);
+        empujar(e, j, 6);
+      } else if (e.tipo === "sapo") {
+        empujar(e, j, 6);
+        e.huye = 4;
+      } else {
+        danar(partida, e, e.vida);
+      }
+    }
+  } else if (quien === "pato") {
+    // Piscinazo: se sube a una ola que va hacia donde mira
+    j.ola = 2;
+    j.olaX = Math.sin(j.angulo);
+    j.olaZ = Math.cos(j.angulo);
+    j.golpeadasOla = [];
+  } else if (quien === "dino") {
+    // Bazucazo: un cohete al jefe (o a la rata más cercana)
+    const jefe = partida.enemigos.find((e) => e.jefe && e.vida > 0 && distancia(j, e) < 18);
+    const objetivo = jefe || rataMasCercana(partida, j, 18);
+    const destino = objetivo || { x: j.x + Math.sin(j.angulo) * 8, z: j.z + Math.cos(j.angulo) * 8 };
+    const lejos = distancia(j, destino);
+    partida.cohetes.push({ id: partida.siguienteId++, desdeX: j.x, desdeZ: j.z, x: destino.x, z: destino.z,
+                           vuelo: 0, total: Math.max(0.3, lejos / COHETE.rapidez) });
+    // El retroceso lo empuja hacia atrás
+    const atras = Math.atan2(j.x - destino.x, j.z - destino.z);
+    j.x += Math.sin(atras) * 1.5;
+    j.z += Math.cos(atras) * 1.5;
+  }
+}
+
+// Lo que pasa mientras duran los poderes
+function actualizarPoderes(partida, dt) {
+  const j = partida.jugador;
+  // El gato cae: el cascabel aturde a los que estén cerca y luego corre más rápido
+  if (j.salto > 0) {
+    j.salto -= dt;
+    if (j.salto <= 0) {
+      j.salto = 0;
+      j.rapido = 5;
+      for (const e of partida.enemigos) {
+        if (distancia(j, e) < 5 + e.radio) e.aturdida = 3;
+      }
+      partida.eventos.push({ tipo: "aterrizaje", x: j.x, z: j.z });
+    }
+  }
+  // Paz zen: cura poquito a poco a todos
+  if (j.zen > 0) j.vida = Math.min(j.vidaMax, j.vida + 3 * dt);
+  // Canecudo: nadie entra a la cúpula
+  if (j.cupula > 0) {
+    for (const e of partida.enemigos) {
+      const d = distancia(j, e);
+      if (d < RADIO_CUPULA + e.radio) empujar(e, j, RADIO_CUPULA + e.radio - d);
+    }
+  }
+  // Piscinazo: la ola arrastra a los que estén adelante y les hace daño una vez
+  if (j.ola > 0) {
+    for (const e of partida.enemigos) {
+      const rx = e.x - j.x, rz = e.z - j.z;
+      const adelante = rx * j.olaX + rz * j.olaZ;            // qué tan adelante está
+      const deLado = Math.abs(rx * j.olaZ - rz * j.olaX);    // qué tan de lado
+      if (adelante > -1 && adelante < 2.5 && deLado < 4) {
+        if (!j.golpeadasOla.includes(e.id)) {
+          j.golpeadasOla.push(e.id);
+          danar(partida, e, 50);
+        }
+        if (!e.jefe) { // la ola las lleva por delante
+          e.x = j.x + j.olaX * 2.5 + j.olaZ * (rx * j.olaZ - rz * j.olaX);
+          e.z = j.z + j.olaZ * 2.5 - j.olaX * (rx * j.olaZ - rz * j.olaX);
+        }
+      }
+    }
+  }
+  for (const efecto of ["fuerte", "rapido", "punteria", "zen", "cupula", "ola"]) {
+    j[efecto] = Math.max(0, j[efecto] - dt);
+  }
+}
+
+// El cohete del dino vuela y explota al llegar
+function moverCohetes(partida, dt) {
+  for (const c of partida.cohetes) {
+    c.vuelo += dt;
+    if (c.vuelo >= c.total) {
+      c.exploto = true;
+      partida.eventos.push({ tipo: "explosion", x: c.x, z: c.z, radio: COHETE.radio, grande: true });
+      for (const e of partida.enemigos) {
+        if (distancia(c, e) < COHETE.radio + e.radio) danar(partida, e, COHETE.dano);
+      }
+    }
+  }
+  partida.cohetes = partida.cohetes.filter((c) => !c.exploto);
+}
+
+// ===== Tarjetas de mejora =====
+function disponibles(j) {
+  return Object.keys(MEJORAS).filter((id) => {
+    if ((j.mejoras[id] || 0) >= MEJORAS[id].max) return false;
+    if (id === "curita" && j.vida > j.vidaMax * 0.9) return false; // no sale si casi tiene toda la vida
+    return true;
+  });
+}
+
+// Cómo se ve una tarjeta: nombre, descripción y en qué nivel va a quedar
+export function describirMejora(j, id) {
+  const datos = id === "especial" ? PERSONAJES[j.personaje].especial : MEJORAS[id];
+  return {
+    id: id,
+    nombre: datos.nombre,
+    desc: datos.desc,
+    nivel: (j.mejoras[id] || 0) + 1,
+    especial: id === "especial",
+    repetible: id === "curita"
+  };
+}
+
+function sacarOpciones(partida) {
+  const j = partida.jugador;
+  const lista = disponibles(j);
+  // Mezcla la lista y toma 3
+  for (let i = lista.length - 1; i > 0; i--) {
+    const k = Math.floor(Math.random() * (i + 1));
+    [lista[i], lista[k]] = [lista[k], lista[i]];
+  }
+  partida.opciones = lista.slice(0, 3).map((id) => describirMejora(j, id));
+}
+
+// El jugador escogió una tarjeta: se aplica y el juego sigue
+export function elegirMejora(partida, id) {
+  const j = partida.jugador;
+  if (!partida.opciones || !partida.opciones.some((o) => o.id === id)) return;
+  j.mejoras[id] = (j.mejoras[id] || 0) + 1;
+  if (id === "corazon") {
+    j.vidaMax += 25;
+    j.vida += 25;
+  }
+  if (id === "curita") j.vida = Math.min(j.vidaMax, j.vida + j.vidaMax * 0.4);
+  if (id === "patitas") j.velocidad = j.velocidadBase * (1 + 0.1 * j.mejoras.patitas);
+  partida.nivelesPendientes--;
+  partida.opciones = null;
+  if (partida.nivelesPendientes > 0) sacarOpciones(partida);
+}

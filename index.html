@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Animal Survivors</title>
+<meta name="claude:search" content="Juego web 3D tipo survivor con animalitos estilo chibi. Se escoge entre panda, gato, pingüino, capibara, mapache, pug, pato o dinosaurio y se sobrevive a hordas de ratas en un basurero, moviéndose con WASD o flechas, o con un joystick táctil en el celular. Hay ratas, sapos que saltan y cuervos que vuelan, y suena una musiquita alegre. Al subir de nivel se escoge una de tres tarjetas de mejora, a los 2:00 llega la Ratota, un mini jefe con corona, y a los 5:00 la Hiena, la jefa final que lanza bombas y fabrica robots; si la vences ganas el Basurero. Cada animalito ataca solo (bambúes, arañazos, balones, basura, burbujas, aura, ladridos o fuego), las ratas sueltan galletas y al recogerlas se sube de nivel. Muestra la vida, el nivel, el tiempo sobrevivido y el récord. Hecho con Three.js, parecido a Vampire Survivors o Survivor.io.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Estilo: cartelitos blancos redondeados sobre el Basurero, letra redondita y juguetona */
+  :root { --tinta: #3a2f28; --papel: rgba(255, 252, 245, 0.94); --acento: #ff8a3d; --vida: #5cc26b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; font-family: "Baloo 2", system-ui, sans-serif; color: var(--tinta); background: #f4e6c8; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { display: block; }
+  .oculto { display: none !important; }
+  button {
+    font: inherit; font-weight: 700; font-size: 18px; color: var(--tinta);
+    border: 3px solid var(--tinta); border-radius: 14px; background: #fff;
+    padding: 8px 18px; min-height: 48px; cursor: pointer;
+    box-shadow: 0 4px 0 var(--tinta); transition: transform 0.08s;
+  }
+  button:hover { transform: translateY(-2px); }
+  button:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--tinta); }
+  button.principal { background: var(--acento); color: #fff; }
+  button:focus-visible { outline: 3px solid var(--acento); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<!-- ===== Pantalla de selección de personaje ===== -->
+<style>
+  #seleccion { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+  #seleccion > * { pointer-events: auto; }
+  .titulo { text-align: center; padding-top: clamp(12px, 3vh, 32px); }
+  .titulo h1 { margin: 0; font-size: clamp(36px, 6vw, 60px); line-height: 1; font-weight: 800; color: #fff; -webkit-text-stroke: 3px var(--tinta); paint-order: stroke fill; text-shadow: 0 5px 0 var(--tinta); }
+  .titulo p { margin: 6px 0 0; font-size: 18px; font-weight: 700; }
+  .panel-abajo { background: var(--papel); border-top: 3px solid var(--tinta); padding: 14px max(4vw, 14px) 18px; }
+  .ficha { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .ficha h2 { margin: 0; font-size: 28px; line-height: 1; }
+  .ficha span { font-size: 16px; }
+  .tarjetas { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .tarjetas button { font-size: 15px; padding: 6px 4px; box-shadow: 0 3px 0 var(--tinta); }
+  .tarjetas button.elegida { background: #ffe2a8; }
+  #btnJugar { width: 100%; font-size: 22px; }
+  .ayuda { margin: 8px 0 0; text-align: center; font-size: 14px; }
+  /* Celular acostado: todo más compacto para que se vea el personaje */
+  @media (max-height: 500px) {
+    .titulo { padding-top: 6px; }
+    .titulo h1 { font-size: 30px; -webkit-text-stroke-width: 2px; text-shadow: 0 3px 0 var(--tinta); }
+    .titulo p { font-size: 14px; margin-top: 2px; }
+    .panel-abajo { padding: 8px 14px 10px; }
+    .ficha { margin-bottom: 6px; }
+    .ficha h2 { font-size: 20px; }
+    .ficha span { font-size: 13px; }
+    .tarjetas { gap: 6px; margin-bottom: 8px; }
+    .tarjetas button { min-height: 36px; font-size: 13px; padding: 2px; }
+    #btnJugar { min-height: 42px; font-size: 18px; }
+    .ayuda { display: none; }
+  }
+  @media (max-width: 760px) { .tarjetas { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+</style>
+<div id="seleccion">
+  <div class="titulo">
+    <h1>Animal Survivors</h1>
+    <p>Mundo 1 · El Basurero</p>
+  </div>
+  <div class="panel-abajo">
+    <div class="ficha">
+      <h2 id="fichaNombre">Panda</h2>
+      <span id="fichaDatos">Tanque · Vida 150 · Velocidad 4</span>
+    </div>
+    <div class="tarjetas" id="tarjetas"></div>
+    <button id="btnJugar" class="principal">¡A jugar!</button>
+    <p class="ayuda">Computador: WASD o flechas · E: poder especial · Esc: pausa · M: sonido · Celular: arrastra el dedo</p>
+  </div>
+</div>
+
+<!-- ===== Información durante la partida ===== -->
+<style>
+  #hud { position: fixed; inset: 0; pointer-events: none; padding: 14px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .cartel { background: var(--papel); border: 3px solid var(--tinta); border-radius: 16px; padding: 8px 14px; box-shadow: 0 4px 0 var(--tinta); }
+  #cartelVida { width: min(300px, 55vw); }
+  #cartelVida b { font-size: 18px; }
+  .barra { height: 18px; border: 3px solid var(--tinta); border-radius: 10px; background: #e8dccb; overflow: hidden; margin-top: 4px; }
+  #barraVida { height: 100%; width: 100%; background: var(--vida); transition: width 0.15s; }
+  #textoVida { font-size: 14px; }
+  #cartelTiempo { text-align: center; min-width: 110px; }
+  #tiempo { font-size: 32px; font-weight: 800; line-height: 1; white-space: nowrap; }
+  #cartelTiempo small { display: block; font-size: 13px; white-space: nowrap; }
+  @media (max-width: 600px), (max-height: 500px) {
+    #hud { padding: 8px; }
+    .cartel { padding: 6px 10px; border-radius: 12px; }
+    #cartelVida { width: min(250px, 52vw); }
+    #cartelVida b { font-size: 15px; }
+    #tiempo { font-size: 24px; }
+    #cartelTiempo { min-width: 0; }
+  }
+  .fila-nivel { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+  .fila-nivel b { font-size: 16px; }
+  .contador { display: inline-flex; align-items: center; gap: 6px; }
+  .icono-galleta { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--tinta);
+    background: radial-gradient(circle at 35% 35%, #5a3420 0 2px, transparent 3px),
+                radial-gradient(circle at 65% 60%, #5a3420 0 2px, transparent 3px), #d9a066; }
+  .barra-nivel { height: 12px; margin-top: 2px; }
+  #barraNivel { height: 100%; width: 0%; background: var(--acento); transition: width 0.15s; }
+  #cartelPoder { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 15px; }
+  #bolitasPoder { display: inline-flex; gap: 4px; }
+  #bolitasPoder i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--tinta); background: #e8dccb; }
+  #bolitasPoder i.llena { background: #ffc93c; }
+  .tecla-poder { display: none; margin-left: auto; font-weight: 800; background: #ffc93c; border: 2px solid var(--tinta);
+    border-radius: 8px; padding: 0 8px; }
+  #cartelPoder.listo .tecla-poder { display: inline-block; animation: latir 0.8s ease-in-out infinite; }
+  @keyframes latir { 50% { transform: scale(1.15); } }
+  #btnPoder { font-size: 26px; line-height: 1; opacity: 0.5; }
+  #btnPoder.listo { opacity: 1; background: #ffc93c; animation: latir 0.8s ease-in-out infinite; }
+  @media (hover: hover) and (pointer: fine) { #btnPoder { display: none; } } /* en computador se usa la E */
+  @media (prefers-reduced-motion: reduce) { #cartelPoder.listo .tecla-poder, #btnPoder.listo { animation: none; } }
+  #aviso { position: fixed; left: 50%; top: 22%; transform: translate(-50%, 0); pointer-events: none;
+    font-size: clamp(36px, 6vw, 56px); font-weight: 800; color: #fff; -webkit-text-stroke: 3px var(--tinta);
+    paint-order: stroke fill; text-shadow: 0 5px 0 var(--tinta); opacity: 0; white-space: nowrap; }
+  #aviso.mostrar { animation: aparecer 1.4s ease-out; }
+  @keyframes aparecer {
+    0% { opacity: 0; transform: translate(-50%, 20px) scale(0.7); }
+    15% { opacity: 1; transform: translate(-50%, 0) scale(1.1); }
+    30% { transform: translate(-50%, 0) scale(1); }
+    80% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -20px); }
+  }
+  @media (prefers-reduced-motion: reduce) { #aviso.mostrar { animation: none; opacity: 1; } }
+</style>
+<div id="hud" class="oculto">
+  <div class="cartel" id="cartelVida">
+    <b id="hudNombre">Panda</b>
+    <div class="barra"><div id="barraVida"></div></div>
+    <span id="textoVida">150 / 150</span>
+    <div class="fila-nivel">
+      <b id="hudNivel">Nivel 1</b>
+      <span class="contador"><i class="icono-galleta"></i><b id="hudGalletas">0</b></span>
+    </div>
+    <div class="barra barra-nivel"><div id="barraNivel"></div></div>
+    <div id="cartelPoder">
+      <b id="nombrePoder">Poder</b>
+      <span id="bolitasPoder"><i></i><i></i><i></i></span>
+      <span class="tecla-poder">¡E!</span>
+    </div>
+  </div>
+  <div class="cartel" id="cartelTiempo">
+    <div id="tiempo">0:00</div>
+    <small id="hudRecord">Récord 0:00</small>
+    <small id="hudRatas">Ratas vencidas: 0</small>
+  </div>
+</div>
+<div id="aviso"></div>
+
+<!-- ===== Botones de sonido y pausa, y joystick para celular ===== -->
+<style>
+  #botonesJuego { position: fixed; right: 14px; bottom: 14px; display: flex; gap: 10px; z-index: 5; }
+  #botonesJuego button { width: 52px; height: 52px; padding: 0; display: grid; place-items: center; }
+  #botonesJuego svg { width: 26px; height: 26px; }
+  #btnSonido .tachado { display: none; }
+  #btnSonido.apagado .ondas { display: none; }
+  #btnSonido.apagado .tachado { display: inline; }
+  #joystick { position: fixed; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%;
+    border: 3px solid rgba(58, 47, 40, 0.5); background: rgba(255, 252, 245, 0.3); pointer-events: none; }
+  #palanca { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; border-radius: 50%;
+    background: rgba(255, 252, 245, 0.9); border: 3px solid var(--tinta); transform: translate(-50%, -50%); }
+  #seleccion:not(.oculto) ~ #botonesJuego { bottom: auto; top: 14px; } /* en el inicio va arriba */
+</style>
+<div id="botonesJuego">
+  <button id="btnSonido" aria-label="Silenciar sonido">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>
+      <path class="ondas" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>
+      <path class="tachado" d="M16 9l6 6M22 9l-6 6"/>
+    </svg>
+  </button>
+  <button id="btnPoder" class="oculto" aria-label="Usar poder especial">★</button>
+  <button id="btnPausa" class="oculto" aria-label="Pausa">
+    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+  </button>
+</div>
+<div id="joystick" class="oculto"><div id="palanca"></div></div>
+
+<!-- ===== Vida de la Ratota ===== -->
+<style>
+  #cartelJefe { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); width: min(340px, 40vw); text-align: center; pointer-events: none; }
+  #cartelJefe b { font-size: 17px; }
+  #barraJefe { height: 100%; width: 100%; background: #b04ad9; transition: width 0.15s; }
+  @media (max-width: 700px) { #cartelJefe { top: auto; bottom: 14px; width: 80vw; } }
+</style>
+<div id="cartelJefe" class="cartel oculto">
+  <b id="nombreJefe">La Ratota</b>
+  <div class="barra"><div id="barraJefe"></div></div>
+</div>
+
+<!-- ===== Tarjetas de mejora al subir de nivel ===== -->
+<style>
+  #tarjetasMejora { position: fixed; inset: 0; display: grid; place-items: center; align-content: center; gap: 18px; background: rgba(58, 47, 40, 0.5); padding: 16px; }
+  #tituloMejora { margin: 0; text-align: center; font-size: clamp(28px, 4.5vw, 44px); line-height: 1.05; font-weight: 800; color: #fff; -webkit-text-stroke: 3px var(--tinta); paint-order: stroke fill; text-shadow: 0 5px 0 var(--tinta); }
+  #opciones { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 16px; }
+  .tarjeta-mejora { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+    padding: 40px 14px 16px; min-height: 200px; border-radius: 20px; background: var(--papel); box-shadow: 0 6px 0 var(--tinta); }
+  .tarjeta-mejora b { font-size: 22px; line-height: 1.1; }
+  .tarjeta-mejora .desc { font-size: 16px; font-weight: 500; line-height: 1.3; }
+  .tarjeta-mejora .etiqueta { margin-top: auto; font-size: 14px; background: #ffe2a8; border-radius: 999px; padding: 2px 12px; }
+  .tarjeta-mejora .etiqueta:empty { display: none; }
+  .tarjeta-mejora .tecla { position: absolute; top: 8px; left: 10px; width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--tinta); font-size: 14px; line-height: 22px; }
+  .tarjeta-mejora.especial { background: #fff1c9; }
+  .tarjeta-mejora.especial .etiqueta { background: var(--acento); color: #fff; }
+  .tarjeta-mejora:hover, .tarjeta-mejora:focus-visible { transform: translateY(-4px); }
+  @media (max-width: 700px) { #opciones { grid-template-columns: minmax(0, 1fr); width: min(360px, 90vw); } .tarjeta-mejora { min-height: 0; } }
+</style>
+<div id="tarjetasMejora" class="oculto">
+  <h2 id="tituloMejora">¡Nivel 2! Escoge una mejora</h2>
+  <div id="opciones"></div>
+</div>
+
+<!-- ===== Pausa ===== -->
+<div id="pausa" class="oculto" style="position: fixed; inset: 0; display: grid; place-items: center; background: rgba(58, 47, 40, 0.45); padding: 16px;">
+  <div class="tarjeta-fin">
+    <h2>Pausa</h2>
+    <p>Presiona Esc o P para seguir</p>
+    <div class="acciones">
+      <button id="btnSeguir" class="principal">Seguir jugando</button>
+      <button id="btnSalir">Salir al inicio</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Fin de la partida ===== -->
+<style>
+  #fin { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(58, 47, 40, 0.45); padding: 16px; }
+  .tarjeta-fin { background: var(--papel); border: 3px solid var(--tinta); border-radius: 22px; box-shadow: 0 6px 0 var(--tinta); padding: 22px 26px; text-align: center; max-width: 420px; width: 100%; }
+  .tarjeta-fin h2 { margin: 0; font-size: 32px; line-height: 1.05; text-wrap: balance; }
+  .tarjeta-fin .grande { font-size: 52px; font-weight: 800; line-height: 1.1; margin: 8px 0 0; }
+  .tarjeta-fin p { margin: 4px 0 16px; font-size: 17px; }
+  #finRecord { margin-bottom: 0; }
+  .tarjeta-fin.victoria { background: #fff1c9; }
+  .tarjeta-fin.victoria h2 { color: #c96a12; }
+  .acciones { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+</style>
+<div id="fin" class="oculto">
+  <div class="tarjeta-fin" id="tarjetaFin">
+    <h2 id="finTitulo">¡Te alcanzaron!</h2>
+    <div class="grande" id="finTiempo">0:00</div>
+    <p id="finRecord">Sobreviviste 0:00</p>
+    <p id="finDatos">Ratas vencidas: 0</p>
+    <div class="acciones">
+      <button id="btnOtraVez" class="principal">Jugar otra vez</button>
+      <button id="btnCambiar">Cambiar personaje</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>
