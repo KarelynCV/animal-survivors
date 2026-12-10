@@ -107,6 +107,12 @@ const ENEMIGOS = {
   maquina:   { radio: 1.8, dano: 25, galletas: 50, jefe: true }
 };
 const FINALES = ["hiena", "zorro", "maquina"]; // los jefes finales
+// Cuánto más vida y velocidad tienen los enemigos en cada mundo
+const DIFICULTAD = {
+  basurero: { vida: 1,    rapidez: 1 },
+  fabrica:  { vida: 1.15, rapidez: 1.07 },
+  guarida:  { vida: 1.3,  rapidez: 1.12 }
+};
 const PRIMER_JEFE = 120;   // segundos hasta que llega la primera Ratota
 const CADA_JEFE = 120;     // y luego cada cuánto vuelve
 
@@ -528,8 +534,11 @@ function aparecerRatas(partida, dt) {
     // Al principio son débiles y más lentas que cualquier animalito; con el tiempo se ponen bravas
     // Después de los 3 minutos se ponen bravas de verdad: más resistentes y casi tan rápidas como uno
     let vida = 15 + t * 0.12 + Math.max(0, t - 180) * 0.2;
-    if (partida.mundo === "guarida") vida *= 1.3; // en la Guarida están los más duros
-    const velocidad = 1.8 + Math.min(t * 0.006, 1.2) + Math.min(Math.max(0, t - 180) * 0.008, 1.6) + Math.random() * 0.3;
+    let velocidad = 1.8 + Math.min(t * 0.006, 1.2) + Math.min(Math.max(0, t - 180) * 0.008, 1.6) + Math.random() * 0.3;
+    // Cada mundo es más difícil que el anterior desde el principio
+    const dificultad = DIFICULTAD[partida.mundo];
+    vida *= dificultad.vida;
+    velocidad *= dificultad.rapidez;
     const tipo = escogerTipo(t, partida.mundo);
     const datos = ENEMIGOS[tipo];
     partida.enemigos.push(crearEnemigo(partida, tipo,
