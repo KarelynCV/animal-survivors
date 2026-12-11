@@ -61,7 +61,8 @@ const armar = {
       g.add(pieza(figura(THREE.ConeGeometry, 0.06, 0.14, 8), color.oro, Math.sin(a) * 0.24, 0.13, Math.cos(a) * 0.24, 1, 1, 1, true));
     }
     g.add(esfera(0.05, color.rojo, 0, 0, 0.27, 1, 1, 0.6));
-    g.position.set(0, 0.6, 0);
+    g.position.set(0, 0.66, 0); // más arriba para que no se hunda en la cabeza
+    g.scale.setScalar(1.15);
     return g;
   },
   vaquero() {
@@ -74,15 +75,16 @@ const armar = {
     return g;
   },
   monito() {
+    // Dos lazos grandes y un nudito, encima de la cabeza hacia un lado (bien por fuera, para que se vea)
     const g = new THREE.Group();
     for (const lado of [-1, 1]) {
-      const ala = pieza(figura(THREE.ConeGeometry, 0.11, 0.2, 12), color.rosado, 0.1 * lado, 0, 0, 1, 1, 0.6, true);
-      ala.rotation.z = (Math.PI / 2) * lado;
-      g.add(ala);
+      const lazo = esfera(0.17, color.rosado, 0.18 * lado, 0, 0, 1.25, 0.85, 0.55, true);
+      lazo.rotation.z = 0.35 * lado; // las puntas un poquito hacia arriba
+      g.add(lazo);
     }
-    g.add(esfera(0.06, color.rosado, 0, 0, 0, 1, 1, 0.8, true));
-    g.position.set(0.36, 0.42, 0.2);
-    g.rotation.set(0, 0.5, -0.5);
+    g.add(esfera(0.085, color.rosado, 0, 0, 0.06, 1, 1, 0.8, true));
+    g.position.set(0.27, 0.6, 0.2);
+    g.rotation.set(-0.2, 0.35, -0.45);
     return g;
   },
   gafasSol() {
@@ -123,10 +125,13 @@ const armar = {
   bufanda() {
     const g = new THREE.Group();
     g.add(pieza(figura(THREE.TorusGeometry, 0.48, 0.12, 10, 28), color.rojo, 0, 0, 0, 1, 1, 0.9, true).rotateX(Math.PI / 2));
-    const punta = pieza(figura(THREE.BoxGeometry, 0.18, 0.4, 0.07), color.rojo, 0.22, -0.2, 0.48, 1, 1, 1, true);
-    punta.rotation.z = 0.15;
-    g.add(punta);
-    for (const y of [-0.12, -0.3]) g.add(pieza(figura(THREE.BoxGeometry, 0.185, 0.05, 0.075), color.blanco, 0.22 + y * -0.15, y, 0.485).rotateZ(0.15));
+    // La colita cuelga hacia un lado, por fuera del cuerpo y de los bracitos, con dos rayas blancas
+    const colita = new THREE.Group();
+    colita.add(pieza(figura(THREE.BoxGeometry, 0.27, 0.6, 0.1), color.rojo, 0, -0.3, 0, 1, 1, 1, true));
+    for (const y of [-0.38, -0.52]) colita.add(pieza(figura(THREE.BoxGeometry, 0.275, 0.06, 0.105), color.blanco, 0, y, 0));
+    colita.position.set(0.46, 0, 0.26);
+    colita.rotation.set(0.3, -0.7, 0.6); // pegada a la bufanda y abierta hacia afuera
+    g.add(colita);
     g.position.y = 1.22;
     return g;
   },
@@ -144,9 +149,9 @@ const armar = {
     const colores = [color.rosado, color.amarillo, color.naranja, color.blanco];
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
-      g.add(esfera(0.09, colores[i % 4], Math.sin(a) * 0.5, 0, Math.cos(a) * 0.45, 1, 0.8, 1, true));
+      g.add(esfera(0.12, colores[i % 4], Math.sin(a) * 0.54, 0, Math.cos(a) * 0.5, 1, 0.8, 1, true));
     }
-    g.position.y = 1.2;
+    g.position.y = 1.16; // un poquito más abajo para que la barbilla no las tape
     return g;
   },
   morral() {

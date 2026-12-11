@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Animal Survivors</title>
-<meta name="claude:search" content="Juego web 3D tipo survivor con animalitos estilo chibi. Se escoge entre panda, gato, pingüino, capibara, mapache, pug, pato o dinosaurio y se sobrevive a hordas de ratas en un basurero, moviéndose con WASD o flechas, o con un joystick táctil en el celular. Hay ratas, sapos que saltan y cuervos que vuelan, y suena una musiquita alegre. Al subir de nivel se escoge una de tres tarjetas de mejora, a los 2:00 llega la Ratota, un mini jefe con corona, y a los 5:00 Hienerisa, la hiena jefa final que lanza bombas y fabrica robots; si la vences ganas el Basurero. En el Mundo 2, La Fábrica, hay bandas transportadoras, robots, serpientes y escorpiones, el Robotote con sombrero de copa y Zorrevolo, el zorro mecánico que lanza láseres, embiste y pone torretas. En el Mundo 3, La Guarida, un volcán con lava y alarmas, llegan Hienerisa y Zorrevolo juntos y al final se fusionan en una máquina gigante. Cada animalito ataca solo (bambúes, arañazos, balones, basura, burbujas, aura, ladridos o fuego), las ratas sueltan galletas y al recogerlas se sube de nivel. Muestra la vida, el nivel, el tiempo sobrevivido y el récord. Las galletas dan experiencia; las huellitas doradas se ahorran entre partidas para comprar mejoras de cada animalito en la tienda. Hecho con Three.js, parecido a Vampire Survivors o Survivor.io.">
+<meta name="claude:search" content="Juego web 3D tipo survivor con animalitos estilo chibi. Se escoge entre panda, gato, pingüino, capibara, mapache, pug, pato o dinosaurio y se sobrevive a hordas de ratas en un basurero, moviéndose con WASD o flechas, o con un joystick táctil en el celular. Hay ratas, sapos que saltan y cuervos que vuelan, y suena una musiquita alegre. Al subir de nivel se escoge una de tres tarjetas de mejora, a los 2:00 llega la Ratota, un mini jefe con corona, y a los 5:00 Hienerisa, la hiena jefa final que lanza bombas y fabrica robots; si la vences ganas el Basurero. En el Mundo 2, La Fábrica, hay bandas transportadoras, robots, serpientes y escorpiones, el Robotote con sombrero de copa y Zorrevolo, el zorro mecánico que lanza láseres, embiste y pone torretas. En el Mundo 3, La Guarida, un volcán con lava y alarmas, llegan Hienerisa y Zorrevolo juntos y al final se fusionan en una máquina gigante. Cada animalito ataca solo (bambúes, arañazos, balones, basura, burbujas, aura, ladridos o fuego), las ratas sueltan galletas y al recogerlas se sube de nivel. Muestra la vida, el nivel, el tiempo sobrevivido y el récord. Las galletas dan experiencia; las huellitas doradas se ahorran entre partidas para comprar mejoras de cada animalito en la tienda. También se puede jugar en línea con hasta 3 amigos: cooperativo (todos en el mismo mundo y se reviven entre ellos) o competitivo (gana quien vence al jefe más rápido), entrando con un código de sala o un link. Hecho con Three.js, parecido a Vampire Survivors o Survivor.io.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -67,6 +67,15 @@
   #btnJugar:disabled { background: #d8cfc4; color: #6b5d52; cursor: default; transform: none; }
   #btnTienda { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
   .ayuda { margin: auto 0 0; text-align: center; font-size: 12px; opacity: 0.8; }
+  #btnAmigos { font-size: 16px; background: #e8f4ff; }
+  .carta-sala { background: #e8f4ff; border: 3px solid var(--tinta); border-radius: 14px; padding: 8px 10px; }
+  .fila-sala { display: flex; align-items: center; gap: 6px; font-size: 15px; }
+  .fila-sala > span { margin-right: auto; }
+  .fila-sala b { font-size: 20px; letter-spacing: 2px; }
+  .fila-sala button { font-size: 14px; padding: 2px 10px; min-height: 36px; box-shadow: 0 3px 0 var(--tinta); }
+  #listaSala { margin: 6px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; font-size: 14px; }
+  #listaSala li::before { content: "🐾 "; }
+  #listaSala li.anfitrion::after { content: " 👑"; }
 
   /* Celular acostado (pantalla bajita): todo más apretadito */
   @media (max-height: 500px) {
@@ -79,6 +88,8 @@
     .reto { font-size: 12px; padding: 3px 8px; }
     .tarjetas button { font-size: 12px; padding: 2px; min-height: 34px; }
     .mundos button, .modos button { font-size: 12px; padding: 2px 4px; min-height: 32px; }
+    #btnAmigos { font-size: 13px; min-height: 32px; padding: 2px; }
+    .fila-sala button { min-height: 30px; }
     #btnJugar { font-size: 18px; min-height: 40px; }
   }
   /* Celular parado (pantalla angosta y alta): animalito arriba, panel abajo */
@@ -117,6 +128,15 @@
       <button id="btnJugar" class="principal">¡A jugar!</button>
       <button id="btnTienda"><i class="icono-huellita"></i> <b id="bancoHuellitas">0</b> · Tienda</button>
     </div>
+    <button id="btnAmigos">🌐 Jugar con amigos</button>
+    <div id="cartaSala" class="carta-sala oculto">
+      <div class="fila-sala">
+        <span>Sala <b id="codigoActual">ABCD</b> · <span id="modoActual">Cooperativo</span></span>
+        <button id="btnInvitar">Invitar</button>
+        <button id="btnSalirSala" aria-label="Salir de la sala">Salir</button>
+      </div>
+      <ul id="listaSala"></ul>
+    </div>
     <p class="ayuda">Computador: WASD o flechas · E: poder especial · Esc: pausa · M: sonido · Celular: arrastra el dedo</p>
   </div>
 </div>
@@ -141,6 +161,15 @@
     #tiempo { font-size: 24px; }
     #cartelTiempo { min-width: 0; }
   }
+  .marcador { margin: 6px 0 0; padding: 4px 0 0; border-top: 2px dashed #d8cfc4; text-align: left; font-size: 13px; list-style-position: inside; }
+  .marcador li { white-space: nowrap; }
+  .marcador li.yo { font-weight: 800; }
+  .marcador li.fuera { opacity: 0.55; }
+  /* Nombres encima de los amigos */
+  #etiquetas { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .etiqueta { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); white-space: nowrap; font-size: 14px; font-weight: 800;
+    background: var(--papel); border: 2px solid var(--tinta); border-radius: 8px; padding: 0 8px; }
+  .etiqueta.caido { background: #ffe0d6; }
   .fila-nivel { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
   .fila-nivel b { font-size: 16px; }
   .contador { display: inline-flex; align-items: center; gap: 6px; }
@@ -170,7 +199,7 @@
   @media (prefers-reduced-motion: reduce) { #cartelPoder.listo .tecla-poder, #btnPoder.listo { animation: none; } }
   #aviso { position: fixed; left: 50%; top: 22%; transform: translate(-50%, 0); pointer-events: none;
     font-size: clamp(36px, 6vw, 56px); font-weight: 800; color: #fff; -webkit-text-stroke: 3px var(--tinta);
-    paint-order: stroke fill; text-shadow: 0 5px 0 var(--tinta); opacity: 0; white-space: nowrap; }
+    paint-order: stroke fill; text-shadow: 0 5px 0 var(--tinta); opacity: 0; width: max-content; max-width: 92vw; text-align: center; line-height: 1.05; }
   #aviso.mostrar { animation: aparecer 1.4s ease-out; }
   @keyframes aparecer {
     0% { opacity: 0; transform: translate(-50%, 20px) scale(0.7); }
@@ -202,9 +231,11 @@
     <div id="tiempo">0:00</div>
     <small id="hudRecord">Récord 0:00</small>
     <small id="hudRatas">Enemigos vencidos: 0</small>
+    <ol id="marcador" class="marcador oculto"></ol>
   </div>
 </div>
 <div id="aviso"></div>
+<div id="etiquetas"></div>
 
 <!-- ===== Botones de sonido y pausa, y joystick para celular ===== -->
 <style>
@@ -292,6 +323,7 @@
   .tarjeta-fin.victoria { background: #fff1c9; }
   .tarjeta-fin.victoria h2 { color: #c96a12; }
   .acciones { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .fin-marcador { font-size: 16px; margin: -6px 0 16px; padding-top: 8px; }
 </style>
 <div id="fin" class="oculto">
   <div class="tarjeta-fin" id="tarjetaFin">
@@ -300,6 +332,7 @@
     <p id="finRecord">Sobreviviste 0:00</p>
     <p id="finDatos">Enemigos vencidos: 0</p>
     <p id="finGalletas"></p>
+    <ol id="finMarcador" class="marcador fin-marcador oculto"></ol>
     <div class="acciones">
       <button id="btnOtraVez" class="principal">Jugar otra vez</button>
       <button id="btnCambiar">Cambiar personaje</button>
@@ -345,6 +378,42 @@
     <p class="nota">Se compran una vez y sirven para todos los animalitos</p>
     <div id="accesoriosTienda"></div>
     <div class="acciones"><button id="btnCerrarTienda" class="principal">Volver</button></div>
+  </div>
+</div>
+
+<!-- ===== Jugar con amigos: crear una sala o unirse con un código ===== -->
+<style>
+  #ventanaSala { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(58, 47, 40, 0.45); padding: 16px; z-index: 6; }
+  #ventanaSala .tarjeta-fin { display: flex; flex-direction: column; gap: 10px; max-height: 94vh; overflow-y: auto; }
+  #ventanaSala label { display: flex; flex-direction: column; gap: 2px; text-align: left; font-weight: 700; font-size: 15px; }
+  #ventanaSala input { font: inherit; font-size: 20px; font-weight: 700; color: var(--tinta); border: 3px solid var(--tinta); border-radius: 12px;
+    padding: 6px 12px; min-height: 48px; background: #fff; user-select: text; -webkit-user-select: text; width: 100%; }
+  #ventanaSala .modos button.activa { background: #bfe3ff; }
+  #ventanaSala .nota { margin: 0; font-size: 14px; }
+  .separador { margin: 4px 0 0; font-size: 14px; font-weight: 700; color: #8a7d72; }
+  .unirse { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  #codigoSala { text-transform: uppercase; letter-spacing: 6px; text-align: center; }
+  #estadoSala { min-height: 1.3em; font-weight: 700; color: #c0392b; }
+  #estadoSala.bien { color: #2f7a3e; }
+  @media (max-height: 500px) { #ventanaSala .tarjeta-fin { gap: 6px; padding: 12px 16px; } #ventanaSala h2 { font-size: 22px; } }
+</style>
+<div id="ventanaSala" class="oculto">
+  <div class="tarjeta-fin">
+    <h2>Jugar con amigos</h2>
+    <label>Tu nombre <input id="nombreJugador" maxlength="12" autocomplete="off" placeholder="Como te verán tus amigos"></label>
+    <div class="modos">
+      <button id="modoCoop" class="activa" aria-pressed="true">🤝 Cooperativo</button>
+      <button id="modoCompe" aria-pressed="false">🏆 Competitivo</button>
+    </div>
+    <p class="nota" id="notaModo"></p>
+    <button id="btnCrearSala" class="principal">Crear sala</button>
+    <p class="separador">o únete con el código de un amigo</p>
+    <div class="unirse">
+      <input id="codigoSala" maxlength="4" autocomplete="off" placeholder="ABCD" aria-label="Código de la sala">
+      <button id="btnUnirse">Unirse</button>
+    </div>
+    <p id="estadoSala" class="nota" role="status"></p>
+    <div class="acciones"><button id="btnCerrarSala">Volver</button></div>
   </div>
 </div>
 

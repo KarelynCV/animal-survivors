@@ -4,7 +4,9 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { crearPersonaje, crearRata, crearSapo, crearCuervo, crearHiena, crearRobot, animarPersonaje, animarRata, animarSapo, animarCuervo, animarHiena, animarRobot, toon, pieza, esfera, figura, contorno, juntarFiguras } from "./personajes.js";
 import { crearMaquina, animarMaquina, crearZorro, animarZorro, crearSerpiente, animarSerpiente, crearEscorpion, animarEscorpion, crearTorreta, animarTorreta, crearRobotote } from "./personajes.js";
-import { PERSONAJES, PODERES, OBJETOS_PARA_PODER, RADIO_CUPULA, MUNDOS, LASER, EMBESTIDA, BOMBA_RADIO, crearPartida, actualizar, galletasParaSubir, ataqueDe, elegirMejora } from "./logica.js";
+import { PERSONAJES, PODERES, OBJETOS_PARA_PODER, RADIO_CUPULA, MUNDOS, LASER, EMBESTIDA, BOMBA_RADIO, crearPartida, actualizar, galletasParaSubir, ataqueDe, elegirMejora,
+         agregarJugador, moverSolo, sacarJugador } from "./logica.js";
+import { conectar, conectado, enviar, desconectar, empacar, desempacar, suavizar, avanzarLocal } from "./red.js";
 import { TIENDA, DESBLOQUEOS, TEXTO_MUNDO_BLOQUEADO, precioMejora, cargarProgreso, personajeDisponible, mundoDisponible,
          comprarPersonaje, comprarMejora, terminarConProgreso, MUNDOS_ORDEN, tieneMedalla, contarMedallas, nivelMejora,
          retoDeHoy, retoHechoHoy, comprarAccesorio, ponerAccesorio } from "./progreso.js";
@@ -346,9 +348,13 @@ const modelosGalletas = new Map();
 const modelosComidas = new Map();
 const modelosBombas = new Map();
 const modelosProyectiles = new Map();
-// Lo que acompaña al jugador según su ataque: bambúes del panda o aura de la capibara
-const bambues = []; // se crean según cuántos tenga (con la tarjeta "Otro bambú" pueden ser más)
-let aura = null;
+// Lo que acompaña a cada jugador: bambúes del panda, aura de la capibara, cúpula del mapache,
+// ola del pato y (en cooperativo) su nombre encima. Se crean solo cuando se necesitan.
+const extrasJugadores = []; // uno por puesto en partida.jugadores
+function extrasDe(i) {
+  if (!extrasJugadores[i]) extrasJugadores[i] = { bambues: [], aura: null, alcanceAura: 0, cupula: null, ola: null, etiqueta: null, modelo: null };
+  return extrasJugadores[i];
+}
 // Poderes especiales: objetos en el mapa, cohetes del dino y efectos que se prenden y apagan
 const modelosObjetos = new Map();
 const modelosHuellitas = new Map();
@@ -358,13 +364,9 @@ const avisoEmbestida = crearAvisoEmbestida(EMBESTIDA.rapidez * EMBESTIDA.dura);
 avisoEmbestida.visible = false;
 escena.add(avisoEmbestida);
 const modelosCohetes = new Map();
-const cupula = crearCupula(RADIO_CUPULA);
-const ola = crearOla();
 const marca = crearMarca();
-for (const cosa of [cupula, ola, marca]) {
-  cosa.visible = false;
-  escena.add(cosa);
-}
+marca.visible = false;
+escena.add(marca);
 let pedirPoder = false; // se pidió el poder con la E o con el botón
 
 // ===== Récord (se guarda solo en este navegador) =====
@@ -437,6 +439,13 @@ function pintarBloqueos() {
   if (!personajeDisponible(progreso, elegido) && regla.tipo === "compra") {
     boton.textContent = `Comprar por ${regla.precio} huellitas`;
     boton.disabled = progreso.huellitas < regla.precio;
+  } else if (sala && sala.yo !== 0) {
+    boton.textContent = "Esperando a " + (sala.jugadores[0] ? sala.jugadores[0].nombre : "el anfitrión") + "…";
+    boton.disabled = true;
+  } else if (sala) {
+    const jugando = [...marcador.values()].some((p) => p.vivo); // competitivo: alguien sigue en su partida
+    boton.textContent = jugando ? "Esperando que terminen…" : `¡Empezar! (${sala.jugadores.length})`;
+    boton.disabled = !puedeJugar() || jugando;
   } else {
     boton.textContent = puedeJugar() ? "¡A jugar!" : "Bloqueado";
     boton.disabled = !puedeJugar();
@@ -470,6 +479,7 @@ function elegirPersonaje(id) {
     : "🔒 " + textoDesbloqueo(id);
   for (const b of contenedorTarjetas.children) b.classList.toggle("elegida", b.dataset.id === id);
   pintarBloqueos();
+  avisarCambioSala();
 }
 
 function mostrarSeleccion() {
@@ -481,6 +491,7 @@ function mostrarSeleccion() {
   for (const id of ["cartelJefe", "tarjetasMejora", "pausa"]) $(id).classList.add("oculto");
   limpiarEnemigos();
   partida = null;
+  enLinea = false;
   $("seleccion").classList.remove("oculto");
   $("hud").classList.add("oculto");
   $("fin").classList.add("oculto");
@@ -496,17 +507,21 @@ function empezarPartida() {
   limpiarEnemigos();
   partida = crearPartida(elegido, mundoElegido, progreso.mejoras[elegido] || {}, sinFin, pesadilla);
   ponerAmbiente(mundoElegido, pesadilla);
+  prepararPantallaPartida();
+}
+
+// Lo que se hace al empezar cualquier partida (sola o en línea), ya con "partida" creada
+function prepararPantallaPartida() {
   pedirPoder = false;
-  // Aura alrededor de la capibara (los bambúes del panda se crean al dibujar)
-  aura = null;
-  ponerAura();
-  modeloJugador.raiz.position.set(0, 0, 0);
+  modeloJugador.raiz.position.set(partida.jugador.x, 0, partida.jugador.z);
   modo = "jugando";
   $("seleccion").classList.add("oculto");
   $("fin").classList.add("oculto");
   $("hud").classList.remove("oculto");
   $("hudNombre").textContent = PERSONAJES[elegido].nombre;
-  $("hudRecord").textContent = (pesadilla ? "🔥 " : "") + (sinFin ? "∞ Sin Fin · " : "") + "Récord " + formatoTiempo(leerRecord());
+  $("hudRecord").textContent = (pesadilla ? "🔥 " : "") + (sinFin ? "∞ Sin Fin · " : "") +
+    (enLinea ? (modoSala === "coop" ? "Cooperativo" : "Competitivo") : "Récord " + formatoTiempo(leerRecord()));
+  $("marcador").classList.toggle("oculto", !(enLinea && modoSala === "competitivo"));
   $("nombrePoder").textContent = PODERES[elegido].nombre;
   $("cartelJefe").classList.add("oculto");
   $("tarjetasMejora").classList.add("oculto");
@@ -516,14 +531,12 @@ function empezarPartida() {
 }
 
 // El aura de la capibara crece con la tarjeta "Más alcance", así que se rehace cuando cambia
-let alcanceAura = 0;
-function ponerAura() {
-  const ataque = ataqueDe(partida.jugador);
-  if (ataque.forma !== "aura" || ataque.alcance === alcanceAura) return;
-  if (aura) escena.remove(aura);
-  aura = crearAura(ataque.alcance);
-  alcanceAura = ataque.alcance;
-  escena.add(aura);
+function ponerAura(ataque, ex) {
+  if (ataque.forma !== "aura" || ataque.alcance === ex.alcanceAura) return;
+  if (ex.aura) escena.remove(ex.aura);
+  ex.aura = crearAura(ataque.alcance);
+  ex.alcanceAura = ataque.alcance;
+  escena.add(ex.aura);
 }
 
 function terminarPartida() {
@@ -534,8 +547,13 @@ function terminarPartida() {
   $("btnPausa").classList.add("oculto");
   $("btnPoder").classList.add("oculto");
   const record = leerRecord();
-  const nuevoRecord = partida.tiempo > record;
+  const nuevoRecord = !enLinea && partida.tiempo > record; // jugando con amigos no cuenta para el récord
   if (nuevoRecord) guardarRecord(partida.tiempo);
+  if (enLinea && modoSala === "competitivo") mandarPuntos();
+  $("btnOtraVez").textContent = enLinea ? "Volver a la sala" : "Jugar otra vez";
+  $("btnCambiar").classList.toggle("oculto", enLinea);
+  $("finMarcador").classList.toggle("oculto", !(enLinea && modoSala === "competitivo"));
+  pintarMarcador();
   $("finTiempo").textContent = formatoTiempo(partida.tiempo);
   const mundo = partida.mundo;
   // Las galletas se ahorran para la tienda; ganar un mundo da 100 de premio
@@ -550,7 +568,8 @@ function terminarPartida() {
   $("finGalletas").textContent = textoGalletas;
   const victorias = { basurero: "¡Venciste a Hienerisa!", fabrica: "¡Venciste a Zorrevolo!", guarida: "¡Venciste a Hienerisa y Zorrevolo!" };
   $("finTitulo").textContent = partida.sinFin ? "¡Aguantaste!"
-    : partida.ganada ? (partida.pesadilla ? "¡Ganaste en Pesadilla! 🔥" : victorias[mundo]) : "¡Te alcanzaron!";
+    : partida.ganada ? (partida.pesadilla ? "¡Ganaste en Pesadilla! 🔥" : victorias[mundo])
+    : enLinea && modoSala === "coop" ? "¡Los alcanzaron!" : "¡Te alcanzaron!";
   $("tarjetaFin").classList.toggle("victoria", partida.ganada);
   $("finDatos").textContent = `Enemigos vencidos: ${partida.ratasVencidas} · Nivel ${partida.jugador.nivel}`;
   const jefes = partida.finalesVencidos === 1 ? "1 jefe final vencido" : `${partida.finalesVencidos} jefes finales vencidos`;
@@ -559,6 +578,7 @@ function terminarPartida() {
     : partida.ganada
     ? { basurero: "¡Ganaste el Mundo 1: El Basurero!", fabrica: "¡Ganaste el Mundo 2: La Fábrica!",
         guarida: "¡Ganaste el Mundo 3: La Guarida! ¡Terminaste Animal Survivors!" }[mundo]
+    : enLinea ? (modoSala === "coop" ? `Jugaron ${partida.jugadores.length} amigos juntos` : "Gana quien vence al jefe más rápido, o quien más aguante")
     : nuevoRecord ? "¡Nuevo récord!" : "Récord: " + formatoTiempo(record);
   $("fin").classList.remove("oculto");
   $("btnOtraVez").focus();
@@ -586,17 +606,31 @@ function limpiarEnemigos() {
   for (const m of modelosLaseres.values()) escena.remove(m);
   modelosLaseres.clear();
   avisoEmbestida.visible = false;
-  for (const cosa of [cupula, ola, marca]) cosa.visible = false;
-  if (modeloJugador) modeloJugador.raiz.position.y = 0;
-  for (const b of bambues) escena.remove(b);
-  if (aura) escena.remove(aura);
-  aura = null;
-  alcanceAura = 0;
+  marca.visible = false;
+  if (modeloJugador) {
+    modeloJugador.raiz.position.y = 0;
+    modeloJugador.raiz.rotation.z = 0;
+    modeloJugador.raiz.visible = true;
+  }
+  // Lo de cada jugador: se quita de la escena pero se guarda (los modelos de los amigos se reutilizan)
+  for (const ex of extrasJugadores) {
+    for (const b of ex.bambues) escena.remove(b);
+    for (const cosa of [ex.aura, ex.cupula, ex.ola]) if (cosa) escena.remove(cosa);
+    ex.aura = null;
+    ex.alcanceAura = 0;
+    ex.cupula = ex.ola = null;
+    if (ex.modelo) escena.remove(ex.modelo.raiz);
+    if (ex.etiqueta) ex.etiqueta.classList.add("oculto");
+  }
   limpiarEfectos();
 }
 
 // El botón de jugar también sirve para comprar un animalito bloqueado
 $("btnJugar").addEventListener("click", () => {
+  if (sala && personajeDisponible(progreso, elegido)) {
+    empezarSala();
+    return;
+  }
   if (!personajeDisponible(progreso, elegido)) {
     if (comprarPersonaje(progreso, elegido)) {
       sonar("nivel");
@@ -606,8 +640,321 @@ $("btnJugar").addEventListener("click", () => {
   }
   empezarPartida();
 });
-$("btnOtraVez").addEventListener("click", empezarPartida);
+$("btnOtraVez").addEventListener("click", () => {
+  if (!enLinea) return empezarPartida();
+  // En línea: volver a la sala (el anfitrión la abre otra vez para la siguiente partida)
+  if (sala && sala.yo === 0) enviar({ t: "lobby" });
+  mostrarSeleccion();
+});
 $("btnCambiar").addEventListener("click", mostrarSeleccion);
+
+// ===== Jugar con amigos =====
+// sala: la sala en la que está ({ codigo, modo, yo, jugadores }) o null si juega solo
+let sala = null;
+let enLinea = false;        // la partida que se está jugando es en línea
+let modoSala = "coop";      // "coop" o "competitivo"
+let jugadoresSala = [];     // los de la partida en línea, en orden (su puesto = su número en partida.jugadores)
+let modoNuevaSala = "coop"; // el que está escogido en la ventana para crear sala
+const marcador = new Map(); // competitivo: número del jugador -> { nombre, tiempo, vencidos, nivel, vivo, ganada }
+let relojRed = 0;           // para mandar mensajes cada cierto tiempo y no en cada cuadro
+let eventosPorMandar = [];  // anfitrión: eventos desde el último mensaje
+
+const NOMBRE_GUARDADO = "animalSurvivorsNombre";
+function nombreGuardado() {
+  try { return localStorage.getItem(NOMBRE_GUARDADO) || ""; } catch { return ""; }
+}
+function nombreDe(num) {
+  return jugadoresSala[num] ? jugadoresSala[num].nombre : "Un amigo";
+}
+// Soy un amigo (no el anfitrión) en una partida cooperativa: el juego lo corre el anfitrión
+function esAmigoCoop() {
+  return enLinea && modoSala === "coop" && sala && sala.yo !== 0;
+}
+function esAnfitrionCoop() {
+  return enLinea && modoSala === "coop" && sala && sala.yo === 0;
+}
+
+// Con qué animalito entra a la sala (si el escogido está bloqueado, va con el panda)
+function datosParaSala() {
+  const personaje = personajeDisponible(progreso, elegido) ? elegido : "panda";
+  return { nombre: $("nombreJugador").value.trim() || "Jugador", personaje: personaje,
+           puestos: progreso.puestos[personaje] || {}, tienda: progreso.mejoras[personaje] || {} };
+}
+function avisarCambioSala() {
+  if (sala && modo === "seleccion" && !enLinea) enviar({ t: "cambiar", ...datosParaSala() });
+}
+
+function abrirVentanaSala(codigo = "") {
+  $("nombreJugador").value = nombreGuardado();
+  $("codigoSala").value = codigo;
+  $("estadoSala").textContent = "";
+  pintarModoNuevaSala();
+  $("ventanaSala").classList.remove("oculto");
+  ($("nombreJugador").value ? (codigo ? $("btnUnirse") : $("btnCrearSala")) : $("nombreJugador")).focus();
+}
+function cerrarVentanaSala() {
+  $("ventanaSala").classList.add("oculto");
+}
+function pintarModoNuevaSala() {
+  $("modoCoop").classList.toggle("activa", modoNuevaSala === "coop");
+  $("modoCompe").classList.toggle("activa", modoNuevaSala === "competitivo");
+  $("modoCoop").setAttribute("aria-pressed", String(modoNuevaSala === "coop"));
+  $("modoCompe").setAttribute("aria-pressed", String(modoNuevaSala === "competitivo"));
+  $("notaModo").textContent = modoNuevaSala === "coop"
+    ? "Todos en el mismo mundo contra los enemigos. Si alguien cae, los demás lo reviven."
+    : "Cada uno en su partida, al mismo tiempo. Gana quien vence al jefe más rápido o quien más aguante.";
+}
+
+function ponerEstadoSala(texto, bien = false) {
+  $("estadoSala").textContent = texto;
+  $("estadoSala").classList.toggle("bien", bien);
+}
+
+// Se conecta (si hace falta) y manda el mensaje para crear o unirse
+async function entrarASala(mensaje) {
+  if (!$("nombreJugador").value.trim()) {
+    ponerEstadoSala("Escribe tu nombre");
+    $("nombreJugador").focus();
+    return;
+  }
+  try { localStorage.setItem(NOMBRE_GUARDADO, $("nombreJugador").value.trim()); } catch { /* sin almacenamiento */ }
+  $("btnCrearSala").disabled = $("btnUnirse").disabled = true;
+  if (!conectado()) {
+    ponerEstadoSala("Conectando…", true);
+    // En el plan gratis el servidor se duerme: la primera vez puede tardar
+    const lento = setTimeout(() => ponerEstadoSala("Despertando el servidor, puede tardar hasta 1 minuto…", true), 3000);
+    try {
+      await conectar(recibirMensaje, () => salirDeSala("Se perdió la conexión con el servidor"));
+    } catch {
+      ponerEstadoSala("No se pudo conectar. Revisa el internet e intenta otra vez");
+      $("btnCrearSala").disabled = $("btnUnirse").disabled = false;
+      clearTimeout(lento);
+      return;
+    }
+    clearTimeout(lento);
+  }
+  enviar({ ...mensaje, ...datosParaSala() });
+  $("btnCrearSala").disabled = $("btnUnirse").disabled = false;
+}
+
+function salirDeSala(texto) {
+  if (!sala && !conectado()) return;
+  enviar({ t: "salir" });
+  desconectar();
+  sala = null;
+  marcador.clear();
+  pintarSala();
+  if (texto) avisar(texto);
+  // Si estaba en una partida en línea, se acaba
+  if (enLinea && modo !== "seleccion") mostrarSeleccion();
+  else if (modo === "seleccion") pintarBloqueos();
+}
+
+// La tarjeta de la sala en el inicio: código, modo y quiénes están
+function pintarSala() {
+  $("cartaSala").classList.toggle("oculto", !sala);
+  $("btnAmigos").classList.toggle("oculto", !!sala);
+  if (!sala) return;
+  $("codigoActual").textContent = sala.codigo;
+  $("modoActual").textContent = sala.modo === "coop" ? "🤝 Cooperativo" : "🏆 Competitivo";
+  const lista = $("listaSala");
+  lista.innerHTML = "";
+  for (const p of sala.jugadores) {
+    const li = document.createElement("li");
+    li.textContent = `${p.nombre} · ${PERSONAJES[p.personaje] ? PERSONAJES[p.personaje].nombre : "?"}`;
+    if (p.num === 0) li.className = "anfitrion";
+    lista.appendChild(li);
+  }
+  medidaPanel = null; // el panel cambió de tamaño
+  pintarBloqueos();
+}
+
+// El anfitrión empieza la partida para todos con el mundo y los modos que tiene escogidos
+function empezarSala() {
+  if (!sala || sala.yo !== 0 || $("btnJugar").disabled) return;
+  enviar({ t: "empezar", mundo: mundoElegido, pesadilla: pesadilla, sinFin: sinFin });
+}
+
+// Llegó la orden de empezar (a todos, también al anfitrión)
+function empezarEnLinea(m) {
+  if (modo === "jugando" && !enLinea) return; // está jugando solo: no se le interrumpe (no debería pasar)
+  iniciarSonido();
+  empezarMusica();
+  limpiarEnemigos();
+  cerrarTienda();
+  jugadoresSala = m.jugadores;
+  modoSala = sala.modo;
+  enLinea = true;
+  const yo = jugadoresSala.findIndex((p) => p.num === sala.yo);
+  elegirPersonaje(jugadoresSala[yo].personaje);
+  // El mundo y los modos son los del anfitrión (después de escoger el animalito, que revisa los candados)
+  mundoElegido = m.mundo;
+  pesadilla = m.pesadilla;
+  sinFin = m.sinFin;
+  ponerMundo(mundoElegido);
+  if (modoSala === "coop") {
+    // Todos arman la misma partida con los mismos animalitos en el mismo orden
+    const primero = jugadoresSala[0];
+    partida = crearPartida(primero.personaje, mundoElegido, primero.tienda || {}, sinFin, pesadilla);
+    for (const p of jugadoresSala.slice(1)) agregarJugador(partida, p.personaje, p.tienda || {});
+    partida.jugador = partida.jugadores[yo];
+    partida.jugador.remoto = false;
+  } else {
+    // Competitivo: cada uno su propia partida
+    partida = crearPartida(elegido, mundoElegido, progreso.mejoras[elegido] || {}, sinFin, pesadilla);
+    marcador.clear();
+    jugadoresSala.forEach((p, i) => marcador.set(i, { nombre: p.nombre, tiempo: 0, vencidos: 0, nivel: 1, vivo: true, ganada: false }));
+  }
+  tarjetasRespondidas = "";
+  eventosPorMandar = [];
+  relojRed = 0;
+  ponerAmbiente(mundoElegido, pesadilla);
+  prepararPantallaPartida();
+}
+
+// Lo que llega del servidor
+function recibirMensaje(m) {
+  const desde = jugadoresSala.findIndex((p) => p.num === m.de); // puesto del que lo mandó
+  if (m.t === "sala") {
+    sala = { codigo: m.codigo, modo: m.modo, yo: m.yo, jugadores: m.jugadores };
+    cerrarVentanaSala();
+    pintarSala();
+    avisar(m.yo === 0 ? "¡Sala " + m.codigo + " creada!" : "¡Entraste a la sala!");
+  } else if (m.t === "jugadores") {
+    if (!sala) return;
+    sala.jugadores = m.jugadores;
+    pintarSala();
+  } else if (m.t === "error") {
+    ponerEstadoSala(m.texto);
+  } else if (m.t === "empezar") {
+    empezarEnLinea(m);
+  } else if (m.t === "cerrada") {
+    salirDeSala("El anfitrión cerró la sala");
+  } else if (m.t === "seFue") {
+    const i = jugadoresSala.findIndex((p) => p.num === m.num);
+    if (i < 0) return;
+    if (marcador.has(i)) marcador.get(i).vivo = false;
+    if (enLinea && modo !== "seleccion") {
+      avisar(jugadoresSala[i].nombre + " se fue");
+      if (esAnfitrionCoop()) sacarJugador(partida, i);
+    }
+    pintarMarcador();
+  } else if (m.t === "puntos") {
+    if (desde < 0 || modoSala !== "competitivo") return;
+    marcador.set(desde, { nombre: jugadoresSala[desde].nombre, tiempo: m.tiempo, vencidos: m.vencidos, nivel: m.nivel, vivo: m.vivo === 1, ganada: m.ganada === 1 });
+    pintarMarcador();
+  } else if (!enLinea || !partida || desde < 0) {
+    return; // lo demás es de una partida en curso
+  } else if (m.t === "estado" && esAmigoCoop()) {
+    desempacar(partida, m, partida.jugador.num);
+  } else if (m.t === "yo" && esAnfitrionCoop()) {
+    // Un amigo mandó dónde está su animalito
+    const j = partida.jugadores[desde];
+    if (j.caido) return;
+    j.x = m.x; j.z = m.z; j.angulo = m.a; j.caminando = m.c === 1;
+  } else if (m.t === "poder" && esAnfitrionCoop()) {
+    partida.jugadores[desde].pidePoder = true;
+  } else if (m.t === "mejora" && esAnfitrionCoop()) {
+    elegirMejora(partida, m.id, partida.jugadores[desde]);
+  }
+}
+
+// Competitivo: cada segundo se manda cómo va uno
+function mandarPuntos() {
+  const yo = jugadoresSala.findIndex((p) => p.num === sala.yo);
+  const datos = { tiempo: Math.floor(partida.tiempo), vencidos: partida.ratasVencidas, nivel: partida.jugador.nivel,
+                  vivo: partida.terminada ? 0 : 1, ganada: partida.ganada ? 1 : 0 };
+  marcador.set(yo, { nombre: jugadoresSala[yo].nombre, ...datos, vivo: datos.vivo === 1, ganada: datos.ganada === 1 });
+  enviar({ t: "puntos", ...datos });
+  pintarMarcador();
+}
+// Orden del competitivo: primero los que vencieron al jefe (el más rápido gana), después el que más aguantó
+function ordenMarcador() {
+  return [...marcador.entries()].sort(([, a], [, b]) => {
+    if (a.ganada !== b.ganada) return a.ganada ? -1 : 1;
+    if (a.tiempo !== b.tiempo) return a.ganada ? a.tiempo - b.tiempo : b.tiempo - a.tiempo;
+    return b.vencidos - a.vencidos;
+  });
+}
+function pintarMarcador() {
+  if (modoSala !== "competitivo" || !sala) return;
+  const yo = jugadoresSala.findIndex((p) => p.num === sala.yo);
+  for (const id of ["marcador", "finMarcador"]) {
+    const lista = $(id);
+    lista.innerHTML = "";
+    for (const [i, p] of ordenMarcador()) {
+      const li = document.createElement("li");
+      const estado = p.ganada ? " 🏆" : p.vivo ? "" : " 💤";
+      li.textContent = `${p.nombre} · ${formatoTiempo(p.tiempo)} · ${p.vencidos}${estado}`;
+      li.classList.toggle("yo", i === yo);
+      li.classList.toggle("fuera", !p.vivo && !p.ganada);
+      lista.appendChild(li);
+    }
+  }
+  if (modo === "seleccion") pintarBloqueos();
+}
+
+// En cada cuadro de una partida en línea: mandar lo que toca cada cierto tiempo
+function jugarEnLinea(dt) {
+  relojRed += dt;
+  if (esAmigoCoop()) {
+    // Me muevo yo mismo (así no se siente retraso) y le mando mi posición al anfitrión 15 veces por segundo
+    const entrada = leerEntrada();
+    moverSolo(partida, partida.jugador, entrada, dt);
+    if (entrada.poder) enviar({ t: "poder" });
+    avanzarLocal(partida, dt);
+    if (relojRed >= 1 / 15) {
+      relojRed = 0;
+      const j = partida.jugador;
+      enviar({ t: "yo", x: Math.round(j.x * 100) / 100, z: Math.round(j.z * 100) / 100, a: Math.round(j.angulo * 100) / 100, c: j.caminando ? 1 : 0 });
+    }
+    return;
+  }
+  actualizar(partida, leerEntrada(), dt);
+  if (esAnfitrionCoop()) {
+    // Mando la partida 12 veces por segundo (y de una vez cuando se acaba)
+    eventosPorMandar.push(...partida.eventos);
+    if (relojRed >= 1 / 12 || partida.terminada) {
+      relojRed = 0;
+      enviar(empacar(partida, eventosPorMandar));
+      eventosPorMandar = [];
+    }
+  } else if (relojRed >= 1) {
+    relojRed = 0;
+    mandarPuntos();
+  }
+}
+
+$("btnAmigos").addEventListener("click", () => abrirVentanaSala());
+$("btnCerrarSala").addEventListener("click", cerrarVentanaSala);
+$("modoCoop").addEventListener("click", () => { modoNuevaSala = "coop"; pintarModoNuevaSala(); });
+$("modoCompe").addEventListener("click", () => { modoNuevaSala = "competitivo"; pintarModoNuevaSala(); });
+$("btnCrearSala").addEventListener("click", () => entrarASala({ t: "crear", modo: modoNuevaSala }));
+$("btnUnirse").addEventListener("click", () => {
+  const codigo = $("codigoSala").value.trim().toUpperCase();
+  if (codigo.length !== 4) return ponerEstadoSala("El código tiene 4 letras");
+  entrarASala({ t: "unirse", codigo: codigo });
+});
+$("codigoSala").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnUnirse").click(); });
+$("nombreJugador").addEventListener("keydown", (e) => { if (e.key === "Enter") ($("codigoSala").value ? $("btnUnirse") : $("btnCrearSala")).click(); });
+$("btnSalirSala").addEventListener("click", () => salirDeSala(""));
+// Invitar: el link abre el juego con el código ya puesto (en el celular sale el menú de compartir)
+$("btnInvitar").addEventListener("click", async () => {
+  const link = location.origin + location.pathname + "?sala=" + sala.codigo;
+  const texto = "¡Juega Animal Survivors conmigo! Sala " + sala.codigo;
+  if (navigator.share) {
+    try { await navigator.share({ title: "Animal Survivors", text: texto, url: link }); return; } catch { /* lo cerró */ return; }
+  }
+  try {
+    await navigator.clipboard.writeText(texto + ": " + link);
+    avisar("¡Link copiado!");
+  } catch {
+    avisar("Código: " + sala.codigo);
+  }
+});
+// Si entró con un link de invitación, se abre la ventana con el código puesto
+const codigoInvitacion = new URLSearchParams(location.search).get("sala");
+if (codigoInvitacion) setTimeout(() => abrirVentanaSala(codigoInvitacion.slice(0, 4).toUpperCase()), 0);
 
 // ===== Tienda =====
 // La tienda es del animalito escogido: lo que se compra es solo para él
@@ -661,11 +1008,13 @@ function mostrarTienda() {
   $("tienda").classList.remove("oculto");
 }
 function cerrarTienda() {
+  if ($("tienda").classList.contains("oculto")) return;
   $("tienda").classList.add("oculto");
   // Se quitan los que se estaba probando y quedan solo los que de verdad tiene puestos
   probando = {};
   ponerAccesorios(modeloJugador, progreso.puestos[elegido]);
   pintarBloqueos();
+  avisarCambioSala(); // los amigos ven los accesorios nuevos y el anfitrión sabe las mejoras compradas
 }
 
 // Accesorios que se está probando en la tienda (todavía no comprados): { cabeza: "corona", ... }
@@ -751,7 +1100,7 @@ $("btnCerrarTienda").addEventListener("click", cerrarTienda);
 function mostrarTarjetas() {
   const caja = $("opciones");
   caja.innerHTML = "";
-  partida.opciones.forEach((o, i) => {
+  partida.jugador.opciones.forEach((o, i) => {
     const b = document.createElement("button");
     b.className = "tarjeta-mejora" + (o.especial ? " especial" : "");
     const etiqueta = o.repetible ? "" : o.nivel === 1 ? "Nueva" : "Nivel " + o.nivel;
@@ -770,13 +1119,33 @@ function mostrarTarjetas() {
 
 function escoger(id) {
   sonar("tarjeta");
-  elegirMejora(partida, id);
   $("tarjetasMejora").classList.add("oculto");
-  if (partida.opciones) mostrarTarjetas(); // subió varios niveles de una
+  if (esAmigoCoop()) {
+    // La mejora la aplica el anfitrión; mientras tanto no se vuelven a mostrar estas mismas tarjetas
+    tarjetasRespondidas = JSON.stringify(partida.jugador.opciones);
+    enviar({ t: "mejora", id: id });
+    return;
+  }
+  elegirMejora(partida, id);
+  if (partida.jugador.opciones) mostrarTarjetas(); // subió varios niveles de una
+}
+let tarjetasRespondidas = "";
+// ¿Hay tarjetas nuevas para mostrar?
+function hayTarjetasNuevas() {
+  const opciones = partida.jugador.opciones;
+  return !!opciones && $("tarjetasMejora").classList.contains("oculto") &&
+         !(esAmigoCoop() && JSON.stringify(opciones) === tarjetasRespondidas);
 }
 
 function alternarPausa() {
-  if (modo === "jugando" && !partida.opciones) {
+  if (enLinea) {
+    // En línea el juego no se puede pausar (los demás siguen jugando): solo se abre o cierra el menú
+    if (modo !== "jugando") return;
+    $("pausa").classList.toggle("oculto");
+    if (!$("pausa").classList.contains("oculto")) $("btnSeguir").focus();
+    return;
+  }
+  if (modo === "jugando" && !partida.jugador.opciones) {
     modo = "pausa";
     pararMusica();
     soltarJoystick();
@@ -809,7 +1178,7 @@ const RADIO_JOYSTICK = 55; // píxeles que hay que arrastrar para ir a toda velo
 let toque = null;          // { id, x0, y0, dx, dz } mientras el dedo esté en la pantalla
 
 addEventListener("pointerdown", (e) => {
-  if (e.pointerType === "mouse" || modo !== "jugando" || partida.opciones) return;
+  if (e.pointerType === "mouse" || modo !== "jugando" || partida.jugador.opciones) return;
   if (e.target.closest("button")) return;
   toque = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dz: 0 };
   const j = $("joystick");
@@ -838,21 +1207,30 @@ function soltarJoystick() {
 addEventListener("pointerup", (e) => { if (toque && e.pointerId === toque.id) soltarJoystick(); });
 addEventListener("pointercancel", (e) => { if (toque && e.pointerId === toque.id) soltarJoystick(); });
 $("btnSeguir").addEventListener("click", alternarPausa);
-$("btnSalir").addEventListener("click", mostrarSeleccion);
+$("btnSalir").addEventListener("click", () => {
+  if (enLinea) salirDeSala(""); // salir de una partida en línea es salir de la sala
+  mostrarSeleccion();
+});
 
 // ===== Teclado =====
 const teclas = {};
 addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return; // escribiendo el nombre o el código: no son teclas del juego
   teclas[e.code] = true;
-  if (modo === "seleccion" && e.code === "Enter" && $("tienda").classList.contains("oculto")) empezarPartida();
+  const ventanaAbierta = !$("tienda").classList.contains("oculto") || !$("ventanaSala").classList.contains("oculto");
+  if (modo === "seleccion" && e.code === "Enter" && !ventanaAbierta) {
+    if (sala) empezarSala();
+    else empezarPartida();
+  }
   if (e.code === "Escape" && !$("tienda").classList.contains("oculto")) cerrarTienda();
   if (modo === "jugando" && e.code === "KeyE") pedirPoder = true;
   if (e.code === "Escape" || e.code === "KeyP") alternarPausa();
   if (e.code === "KeyM") $("btnSonido").click();
   // Escoger tarjeta con 1, 2 o 3
-  if (modo === "jugando" && partida.opciones) {
+  const opciones = modo === "jugando" && !$("tarjetasMejora").classList.contains("oculto") && partida.jugador.opciones;
+  if (opciones) {
     const numero = ["Digit1", "Digit2", "Digit3"].indexOf(e.code);
-    if (numero >= 0 && partida.opciones[numero]) escoger(partida.opciones[numero].id);
+    if (numero >= 0 && opciones[numero]) escoger(opciones[numero].id);
   }
 });
 addEventListener("keyup", (e) => { teclas[e.code] = false; });
@@ -878,16 +1256,101 @@ function girarSuave(objeto, angulo) {
   objeto.rotation.y += diferencia * 0.2;
 }
 
+// Dónde se dibuja algo: si llega por internet, donde va el dibujo suavizado; si no, donde está
+const dibX = (cosa) => cosa.dibX ?? cosa.x;
+const dibZ = (cosa) => cosa.dibZ ?? cosa.z;
+
+// Modelo de un amigo (cooperativo): se arma uno por puesto y se reutiliza si sigue con el mismo animalito
+function modeloDeAmigo(i, j) {
+  const ex = extrasDe(i);
+  if (!ex.modelo || ex.modelo.idPersonaje !== j.personaje) {
+    if (ex.modelo) escena.remove(ex.modelo.raiz);
+    ex.modelo = crearPersonaje(j.personaje);
+    ex.modelo.idPersonaje = j.personaje;
+  }
+  const datos = jugadoresSala[i];
+  ponerAccesorios(ex.modelo, datos ? datos.puestos : {});
+  if (!ex.modelo.raiz.parent) escena.add(ex.modelo.raiz);
+  return ex.modelo;
+}
+
+const puntoEtiqueta = new THREE.Vector3();
+function dibujarJugadores(dt, tiempo) {
+  partida.jugadores.forEach((j, i) => {
+    const yo = j === partida.jugador;
+    const m = yo ? modeloJugador : modeloDeAmigo(i, j);
+    const ex = extrasDe(i);
+    // A los amigos se les dibuja suavecito porque su posición llega unas 12-15 veces por segundo
+    if (!yo) suavizar(j, dt);
+    const x = yo ? j.x : j.dibX, z = yo ? j.z : j.dibZ;
+    const raiz = m.raiz;
+    // Salto Cascabel: sube y baja en un arco; Piscinazo: va encima de la ola; caído: acostadito
+    const altura = j.caido ? 0.35 : j.salto > 0 ? Math.sin((1 - j.salto) * Math.PI) * 3.5 : j.ola > 0 ? 0.6 : 0;
+    raiz.position.set(x, altura, z);
+    girarSuave(raiz, j.angulo);
+    raiz.rotation.z = j.caido ? Math.PI / 2 : 0;
+    animarPersonaje(m, j.caminando && !j.caido, dt, tiempo);
+    // Parpadea cuando lo están mordiendo o se quema en la lava; caído parpadea despacito
+    const golpe = j.golpeado > 0 && Math.floor(tiempo * 16) % 2 === 1;
+    const lava = j.quemandose && Math.floor(tiempo * 10) % 2 === 0;
+    const caido = j.caido && Math.floor(tiempo * 4) % 4 === 0;
+    raiz.visible = !golpe && !lava && !caido;
+
+    // Cúpula del mapache (parpadea cuando se va a acabar) y ola del pato
+    if (j.cupula > 0 && !ex.cupula) { ex.cupula = crearCupula(RADIO_CUPULA); escena.add(ex.cupula); }
+    if (ex.cupula) {
+      ex.cupula.visible = j.cupula > 0 && (j.cupula > 1 || Math.floor(tiempo * 10) % 2 === 0);
+      ex.cupula.position.set(x, 0, z);
+    }
+    if (j.ola > 0 && !ex.ola) { ex.ola = crearOla(); escena.add(ex.ola); }
+    if (ex.ola) {
+      ex.ola.visible = j.ola > 0;
+      ex.ola.position.set(x, 0, z);
+      ex.ola.rotation.y = Math.atan2(j.olaX, j.olaZ);
+    }
+
+    // Bambúes que giran alrededor del panda: se calculan aquí con el tiempo de la partida
+    // (igual que en la lógica), así giran parejito aunque la partida llegue por internet
+    const ataque = ataqueDe(j);
+    const cuantos = ataque.forma === "orbita" && !j.caido ? ataque.cantidad : 0;
+    while (ex.bambues.length < cuantos) ex.bambues.push(crearBambuOrbita());
+    ex.bambues.forEach((b, k) => {
+      if (k >= cuantos) { if (b.parent) escena.remove(b); return; }
+      if (!b.parent) escena.add(b);
+      const angulo = partida.tiempo * ataque.giro + (k * Math.PI * 2) / cuantos;
+      b.position.set(x + Math.sin(angulo) * ataque.radio, 0.9, z + Math.cos(angulo) * ataque.radio);
+      b.rotation.y = angulo + Math.PI / 2;
+    });
+    ponerAura(ataque, ex);
+    if (ex.aura) {
+      ex.aura.visible = !j.caido;
+      ex.aura.position.set(x, 0.03, z);
+    }
+
+    // Nombre encima de cada amigo (y si cayó, cuánto le falta para revivir)
+    if (yo) return;
+    if (!ex.etiqueta) {
+      ex.etiqueta = document.createElement("div");
+      ex.etiqueta.className = "etiqueta";
+      $("etiquetas").appendChild(ex.etiqueta);
+    }
+    const nombre = jugadoresSala[i] ? jugadoresSala[i].nombre : "Amigo";
+    const texto = j.caido ? `${nombre} · ¡Revíveme! ${Math.round((j.revivir / 3) * 100)}%` : nombre;
+    if (ex.etiqueta.textContent !== texto) ex.etiqueta.textContent = texto;
+    ex.etiqueta.classList.toggle("caido", !!j.caido);
+    puntoEtiqueta.set(x, altura + 2.4, z).project(camara);
+    const visible = puntoEtiqueta.z < 1;
+    ex.etiqueta.classList.toggle("oculto", !visible);
+    if (visible) {
+      const posicion = `translate(${Math.round((puntoEtiqueta.x + 1) * innerWidth / 2)}px, ${Math.round((1 - puntoEtiqueta.y) * innerHeight / 2)}px) translate(-50%, -100%)`;
+      if (ex.etiqueta.style.transform !== posicion) ex.etiqueta.style.transform = posicion;
+    }
+  });
+}
+
 function dibujarPartida(dt, tiempo) {
   const j = partida.jugador;
-  const raiz = modeloJugador.raiz;
-  // Salto Cascabel: sube y baja en un arco; Piscinazo: va encima de la ola
-  const altura = j.salto > 0 ? Math.sin((1 - j.salto) * Math.PI) * 3.5 : j.ola > 0 ? 0.6 : 0;
-  raiz.position.set(j.x, altura, j.z);
-  girarSuave(raiz, j.angulo);
-  animarPersonaje(modeloJugador, j.caminando, dt, tiempo);
-  // Parpadea cuando lo están mordiendo
-  raiz.visible = j.golpeado <= 0 || Math.floor(tiempo * 16) % 2 === 0;
+  dibujarJugadores(dt, tiempo);
 
   // Crear modelos para enemigos nuevos y moverlos
   const vivos = new Set();
@@ -911,7 +1374,7 @@ function dibujarPartida(dt, tiempo) {
       modelosEnemigos.set(e.id, m);
       escena.add(m.raiz);
     }
-    m.raiz.position.set(e.x, 0, e.z);
+    m.raiz.position.set(dibX(e), 0, dibZ(e));
     m.raiz.rotation.y = e.angulo;
     if (e.tipo === "sapo") animarSapo(m, e.enSalto);
     else if (e.tipo === "cuervo") animarCuervo(m, tiempo);
@@ -957,14 +1420,14 @@ function dibujarPartida(dt, tiempo) {
 
   // Galletas: flotan y giran; las regadas parpadean antes de desaparecer
   sincronizar(partida.galletas, modelosGalletas, () => crearGalleta(), (g, m) => {
-    m.position.set(g.x, 0.35 + Math.sin(tiempo * 4 + g.id) * 0.08, g.z);
+    m.position.set(dibX(g), 0.35 + Math.sin(tiempo * 4 + g.id) * 0.08, dibZ(g));
     m.rotation.y = tiempo * 2 + g.id;
     m.visible = !(g.regada && g.edad > 4) || Math.floor(tiempo * 10) % 2 === 0;
   });
 
   // Comidita: flota más alto que las galletas y parpadea antes de desaparecer
   sincronizar(partida.comidas, modelosComidas, (c) => crearComida(c.tipo), (c, m) => {
-    m.position.set(c.x, 0.55 + Math.sin(tiempo * 3 + c.id) * 0.12, c.z);
+    m.position.set(dibX(c), 0.55 + Math.sin(tiempo * 3 + c.id) * 0.12, dibZ(c));
     m.rotation.y = tiempo * 1.5;
     m.visible = c.edad < 20 || Math.floor(tiempo * 8) % 2 === 0;
   });
@@ -993,7 +1456,7 @@ function dibujarPartida(dt, tiempo) {
 
   // Huellitas doradas en el piso: flotan y giran
   sincronizar(partida.huellitasSueltas, modelosHuellitas, (h) => crearHuellita(h.valor), (h, m) => {
-    m.position.set(h.x, 0, h.z);
+    m.position.set(dibX(h), 0, dibZ(h));
     m.userData.moneda.position.y = 0.6 + Math.sin(tiempo * 4 + h.id) * 0.1;
     m.userData.moneda.rotation.y = tiempo * 3;
     m.visible = h.edad < 35 || Math.floor(tiempo * 8) % 2 === 0; // parpadea antes de desaparecer
@@ -1002,7 +1465,7 @@ function dibujarPartida(dt, tiempo) {
   // Objetos del poder especial: flotan, giran y brillan
   const tipoObjeto = PODERES[j.personaje].objeto;
   sincronizar(partida.objetos, modelosObjetos, () => crearObjetoPoder(tipoObjeto), (o, m) => {
-    m.position.set(o.x, 0, o.z);
+    m.position.set(dibX(o), 0, dibZ(o));
     m.userData.objeto.position.y = 0.75 + Math.sin(tiempo * 3 + o.id) * 0.12;
     m.userData.objeto.rotation.y = tiempo * 2;
     m.visible = o.edad < 35 || Math.floor(tiempo * 8) % 2 === 0;
@@ -1048,8 +1511,6 @@ function dibujarPartida(dt, tiempo) {
     matGuarida.lava.color.setRGB(1, 0.35 + brillo * 0.2, 0.08);
     matGuarida.alarma.color.setHex(Math.floor(tiempo * 2) % 2 === 0 ? 0xff2a2a : 0x5a1010);
   }
-  // Si se está quemando en la lava, se pone rojito
-  if (j.quemandose && Math.floor(tiempo * 10) % 2 === 0) raiz.visible = false;
 
   // Caos de la Pesadilla: en el apagón solo se ve cerquita; si enloquecen, la cámara tiembla
   const caos = partida.caos ? partida.caos.tipo : null;
@@ -1060,16 +1521,11 @@ function dibujarPartida(dt, tiempo) {
   // Las flechas de las bandas se mueven
   if (partida.mundo === "fabrica") for (const t of bandasDibujadas) t.offset.y -= dt * 3 / 2.4;
 
-  // Cúpula del mapache (parpadea cuando se va a acabar), ola del pato y marca del jefe en Paz zen
-  cupula.visible = j.cupula > 0 && (j.cupula > 1 || Math.floor(tiempo * 10) % 2 === 0);
-  cupula.position.set(j.x, 0, j.z);
-  ola.visible = j.ola > 0;
-  ola.position.set(j.x, 0, j.z);
-  ola.rotation.y = Math.atan2(j.olaX, j.olaZ);
-  const jefeMarcado = j.zen > 0 && partida.enemigos.find((e) => e.jefe);
+  // Marca del jefe en Paz zen (de cualquier capibara del equipo)
+  const jefeMarcado = partida.jugadores.some((o) => o.zen > 0) && partida.enemigos.find((e) => e.jefe);
   marca.visible = !!jefeMarcado;
   if (jefeMarcado) {
-    marca.position.set(jefeMarcado.x, 0.06, jefeMarcado.z);
+    marca.position.set(dibX(jefeMarcado), 0.06, dibZ(jefeMarcado));
     marca.rotation.y = tiempo * 2;
     marca.scale.setScalar(jefeMarcado.radio);
   }
@@ -1081,17 +1537,6 @@ function dibujarPartida(dt, tiempo) {
     m.rotation.z += dt * 5;
   });
 
-  // Bambúes que giran alrededor del panda (si escogió "Otro bambú", se agrega uno)
-  while (bambues.length < j.orbitas.length) bambues.push(crearBambuOrbita());
-  bambues.forEach((b, i) => {
-    const o = j.orbitas[i];
-    if (o && !b.parent) escena.add(b);
-    if (!o) { escena.remove(b); return; }
-    b.position.set(o.x, 0.9, o.z);
-    b.rotation.y = o.angulo + Math.PI / 2;
-  });
-  ponerAura();
-  if (aura) aura.position.set(j.x, 0.03, j.z);
 
   // Barra de vida de la Ratota cuando está en el mapa
   // Si están Hienerisa y Zorrevolo juntos, la barra muestra la vida de los dos sumada
@@ -1116,6 +1561,18 @@ function dibujarPartida(dt, tiempo) {
   // Efectos de lo que acaba de pasar
   for (const ev of partida.eventos) {
     mostrarEvento(ev);
+    // Los eventos de un amigo (sus galletas, su nivel, sus disparos...) se ven pero no suenan
+    const mio = ev.n === undefined || ev.n === j.num;
+    if (ev.tipo === "poder" && !mio) { avisar(nombreDe(ev.n) + ": ¡" + ev.nombre + "!"); continue; }
+    if (ev.tipo === "caido") {
+      sonar("fin");
+      avisar(mio ? "¡Caíste! Un amigo te puede revivir" : "¡" + nombreDe(ev.n) + " cayó! Ve a revivirlo");
+    }
+    if (ev.tipo === "revivido") {
+      sonar("nivel");
+      avisar(mio ? "¡Te revivieron!" : "¡" + nombreDe(ev.n) + " volvió!");
+    }
+    if (!mio) continue;
     sonar(ev);
     if (ev.tipo === "jefe") avisar(ev.quien === "robotote" ? "¡Llegó el Robotote!" : "¡Llegó la Ratota!");
     if (ev.tipo === "hiena") avisar("¡Llegó Hienerisa!");
@@ -1138,7 +1595,8 @@ function dibujarPartida(dt, tiempo) {
   const porcentaje = Math.round((j.vida / j.vidaMax) * 100);
   ponerEstilo("barraVida", "width", porcentaje + "%");
   ponerEstilo("barraVida", "background", porcentaje > 50 ? "#5cc26b" : porcentaje > 25 ? "#f5b83d" : "#e5533d");
-  ponerTexto("textoVida", Math.ceil(j.vida) + " / " + j.vidaMax);
+  const esperaRevivir = j.caido && partida.jugadores.length > 1; // solo en cooperativo
+  ponerTexto("textoVida", esperaRevivir ? "Caíste · un amigo te puede revivir" : Math.ceil(j.vida) + " / " + j.vidaMax);
   ponerTexto("tiempo", formatoTiempo(partida.tiempo));
   ponerTexto("hudNivel", "Nivel " + j.nivel);
   ponerEstilo("barraNivel", "width", Math.round((j.experiencia / galletasParaSubir(j.nivel)) * 100) + "%");
@@ -1281,9 +1739,10 @@ function bucle() {
     if (camara.view && camara.view.enabled) camara.clearViewOffset(); // en la partida la imagen va centrada
     medidaPanel = null; // al volver al inicio se mide otra vez
     if (modo === "jugando") {
-      actualizar(partida, leerEntrada(), dt);
+      if (enLinea) jugarEnLinea(dt);
+      else actualizar(partida, leerEntrada(), dt);
       if (partida.terminada) terminarPartida();
-      else if (partida.opciones && $("tarjetasMejora").classList.contains("oculto")) mostrarTarjetas();
+      else if (hayTarjetasNuevas()) mostrarTarjetas();
     }
     dibujarPartida(dt, tiempo);
     const j = partida.jugador;
