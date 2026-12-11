@@ -244,6 +244,14 @@ const sonidos = {
     if (ev.quien === "torreta") nota({ frecuencia: 900, hasta: 500, duracion: 0.06, onda: "square", volumen: 0.05 });
     else nota({ frecuencia: 400, hasta: 250, duracion: 0.08, onda: "sine", volumen: 0.07 }); // ¡ptu!
   },
+  caos(ev) {
+    // Sirena de alarma: sube y baja dos veces
+    for (let i = 0; i < 2; i++) {
+      nota({ frecuencia: 440, hasta: 880, duracion: 0.25, onda: "sawtooth", volumen: 0.07, retraso: i * 0.5 });
+      nota({ frecuencia: 880, hasta: 440, duracion: 0.25, onda: "sawtooth", volumen: 0.07, retraso: i * 0.5 + 0.25 });
+    }
+    if (ev.caos === "estampida") ruido({ duracion: 1.5, volumen: 0.25, filtro: 300, tipoFiltro: "lowpass", retraso: 0.4 });
+  },
   finalVencido() {
     sonidos.victoria();
   },

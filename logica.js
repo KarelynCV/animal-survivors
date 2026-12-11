@@ -121,6 +121,18 @@ const DIFICULTAD = {
 };
 // Modo Pesadilla: encima de lo anterior
 const PESADILLA = { vida: 1.8, rapidez: 1.12, aparecen: 0.8, jefes: 1.5, premio: 2 };
+
+// ===== El caos de la Pesadilla =====
+// Cada 20 segundos pasa algo loco, y algunos enemigos salen "élite" (grandes, rojos y duros)
+export const CAOS = {
+  lluvia:    { nombre: "¡Lluvia de bombas!",     dura: 6 },
+  estampida: { nombre: "¡Estampida!",            dura: 7 },
+  apagon:    { nombre: "¡Apagón!",               dura: 8 },
+  gigantes:  { nombre: "¡Enemigos gigantes!",    dura: 12 },
+  locura:    { nombre: "¡Todos enloquecieron!",  dura: 6 }
+};
+const CADA_CAOS = 20;
+const PROB_ELITE = 0.08;
 const PRIMER_JEFE = 120;   // segundos hasta que llega la primera Ratota
 const CADA_JEFE = 120;     // y luego cada cuánto vuelve
 
@@ -354,6 +366,8 @@ export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}, sinFi
     finalesVencidos: 0,
     sinFin: sinFin,
     pesadilla: pesadilla,
+    caos: null,            // el evento loco que está pasando ({ tipo, dura })
+    proximoCaos: 25,
     // Para los retos del día
     poderesUsados: 0,
     comidasComidas: 0,
@@ -414,6 +428,7 @@ export function actualizar(partida, entrada, dt) {
   if (entrada.poder) usarPoder(partida);
   moverJugador(partida, entrada, dt);
   aparecerRatas(partida, dt);
+  if (partida.pesadilla) hacerCaos(partida, dt);
   moverEnemigos(partida, dt);
   actualizarPoderes(partida, dt);
   moverCohetes(partida, dt);
@@ -617,9 +632,70 @@ function aparecerRatas(partida, dt) {
     }
     const tipo = escogerTipo(t, partida.mundo);
     const datos = ENEMIGOS[tipo];
-    partida.enemigos.push(crearEnemigo(partida, tipo,
+    const e = crearEnemigo(partida, tipo,
       partida.jugador.x + Math.cos(angulo) * lejos, partida.jugador.z + Math.sin(angulo) * lejos,
-      vida * (datos.vida || 1), velocidad * (datos.rapidez || 1)));
+      vida * (datos.vida || 1), velocidad * (datos.rapidez || 1));
+    // Pesadilla: algunos salen élite, y durante "¡Enemigos gigantes!" todos salen enormes
+    if (partida.pesadilla && partida.caos && partida.caos.tipo === "gigantes") volverGrande(e, 1.7, 3);
+    else if (partida.pesadilla && Math.random() < PROB_ELITE) {
+      volverGrande(e, 1.35, 2.5);
+      e.elite = true;
+    }
+    partida.enemigos.push(e);
+  }
+}
+
+// Un enemigo más grande, con más vida y que muerde más duro
+function volverGrande(e, tamano, vida) {
+  e.escala = tamano;
+  e.radio *= tamano;
+  e.vida *= vida;
+  e.vidaMax *= vida;
+  e.dano = Math.round(e.dano * 1.5);
+  e.galletas *= 2;
+}
+
+// Cada cierto tiempo pasa algo loco
+function hacerCaos(partida, dt) {
+  const j = partida.jugador;
+  if (partida.caos) {
+    const c = partida.caos;
+    c.dura -= dt;
+    if (c.tipo === "lluvia") {
+      // Caen bombas al azar cerca del jugador
+      c.recarga = (c.recarga || 0) - dt;
+      if (c.recarga <= 0) {
+        c.recarga = 0.5;
+        const angulo = Math.random() * Math.PI * 2;
+        const lejos = Math.random() * 8;
+        const x = j.x + Math.cos(angulo) * lejos, z = j.z + Math.sin(angulo) * lejos;
+        partida.bombas.push({ id: partida.siguienteId++, desdeX: x, desdeZ: z, x: x, z: z,
+                              vuelo: BOMBA.vuelo, mecha: BOMBA.mecha, rebote: true });
+      }
+    }
+    if (c.dura <= 0) partida.caos = null;
+    return;
+  }
+  partida.proximoCaos -= dt;
+  if (partida.proximoCaos > 0) return;
+  partida.proximoCaos = CADA_CAOS;
+  const tipos = Object.keys(CAOS);
+  const tipo = tipos[Math.floor(Math.random() * tipos.length)];
+  partida.caos = { tipo: tipo, dura: CAOS[tipo].dura };
+  partida.eventos.push({ tipo: "caos", caos: tipo, nombre: CAOS[tipo].nombre });
+  if (tipo === "estampida") {
+    // Una fila de enemigos rapidísimos que cruzan corriendo de un lado al otro
+    const angulo = Math.random() * Math.PI * 2;
+    const dx = Math.cos(angulo), dz = Math.sin(angulo);
+    const t = partida.tiempo;
+    for (let i = -8; i <= 8; i++) {
+      const x = j.x - dx * 18 + -dz * i * 1.3;
+      const z = j.z - dz * 18 + dx * i * 1.3;
+      const tipo = partida.mundo === "fabrica" ? "robot" : partida.mundo === "guarida" && i % 2 ? "robot" : "rata";
+      const e = crearEnemigo(partida, tipo, x, z, (15 + t * 0.12) * PESADILLA.vida, 8);
+      e.estampida = { dx: dx, dz: dz, tiempo: 6 };
+      partida.enemigos.push(e);
+    }
   }
 }
 
@@ -636,6 +712,14 @@ function moverEnemigos(partida, dt) {
     let haciaX = dx / lejos;
     let haciaZ = dz / lejos;
     e.fase += dt;
+    if (e.estampida) {
+      // En la estampida corren derecho sin mirar a nadie
+      haciaX = e.estampida.dx;
+      haciaZ = e.estampida.dz;
+      e.estampida.tiempo -= dt;
+      if (e.estampida.tiempo <= 0) e.vida = 0; // se fueron corriendo (sin soltar nada)
+    }
+    if (partida.caos && partida.caos.tipo === "locura") rapidez *= 1.5; // ¡todos enloquecieron!
     if (j.zen > 0 && lejos < 6) rapidez *= 0.4;    // la calma de la capibara las frena
     if (e.aturdida > 0) rapidez = 0;               // aturdida por el cascabel: no se mueve
     if (e.huye > 0) { haciaX = -haciaX; haciaZ = -haciaZ; } // asustada por el guauzazo
@@ -794,7 +878,7 @@ function danar(partida, e, cantidad) {
       soltarHuellita(partida, e.x - 1, e.z, HUELLITAS_MINI_JEFE);
       partida.miniJefesVencidos++;
     }
-    else if (e.tipo !== "torreta" && Math.random() < PROB_HUELLITA) soltarHuellita(partida, e.x, e.z, 1);
+    else if (e.elite || (e.tipo !== "torreta" && Math.random() < PROB_HUELLITA)) soltarHuellita(partida, e.x, e.z, 1);
     // A veces suelta comidita (la Ratota siempre)
     if (e.jefe || Math.random() < PROB_COMIDA) {
       partida.comidas.push({ id: partida.siguienteId++, tipo: Math.random() < 0.5 ? "manzana" : "sanduche",

@@ -25,7 +25,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.prepend(renderer.domElement);
 
-escena.add(new THREE.HemisphereLight(0xfff6e5, 0xb59a6a, 1.3));
+const luzCielo = new THREE.HemisphereLight(0xfff6e5, 0xb59a6a, 1.3);
+escena.add(luzCielo);
 const sol = new THREE.DirectionalLight(0xffffff, 2);
 sol.castShadow = true;
 sol.shadow.mapSize.set(1024, 1024);
@@ -49,6 +50,19 @@ const COLORES_MUNDO = {
   fabrica:  { piso: 0xa9b0b8, cielo: 0xdfe5ea },
   guarida:  { piso: 0x5a4646, cielo: 0x6b3a33 }
 };
+// Ambiente de la Pesadilla: todo más oscuro y rojizo
+function ponerAmbiente(mundo, pesadilla) {
+  const cielo = new THREE.Color(COLORES_MUNDO[mundo].cielo);
+  if (pesadilla) cielo.lerp(new THREE.Color(0x3a0d16), 0.7);
+  escena.background.copy(cielo);
+  escena.fog.color.copy(cielo);
+  escena.fog.near = 22;
+  escena.fog.far = 55;
+  luzCielo.color.setHex(pesadilla ? 0xffb3a8 : 0xfff6e5);
+  luzCielo.intensity = pesadilla ? 0.9 : 1.3;
+  sol.color.setHex(pesadilla ? 0xffc2b0 : 0xffffff);
+}
+
 function ponerMundo(mundo) {
   for (const nombre in mapas) mapas[nombre].visible = nombre === mundo;
   matPiso.color.setHex(COLORES_MUNDO[mundo].piso);
@@ -317,6 +331,8 @@ const progreso = cargarProgreso(); // galletas ahorradas, tienda y desbloqueos
 let partida = null;
 let modeloJugador = null;
 const modelosEnemigos = new Map(); // id del enemigo -> su modelo 3D
+const geoAroElite = new THREE.RingGeometry(0.45, 0.62, 24);
+const matAroElite = new THREE.MeshBasicMaterial({ color: 0xff2a3a, transparent: true, opacity: 0.8, depthWrite: false });
 // Modelos de enemigos vencidos que se guardan para volverlos a usar (por tipo),
 // así no se arma un muñequito nuevo cada vez que sale una rata
 const reservaEnemigos = {};
@@ -457,6 +473,7 @@ function elegirPersonaje(id) {
 }
 
 function mostrarSeleccion() {
+  ponerAmbiente(mundoElegido, false);
   modo = "seleccion";
   pararMusica();
   $("btnPausa").classList.add("oculto");
@@ -478,6 +495,7 @@ function empezarPartida() {
   empezarMusica();
   limpiarEnemigos();
   partida = crearPartida(elegido, mundoElegido, progreso.mejoras[elegido] || {}, sinFin, pesadilla);
+  ponerAmbiente(mundoElegido, pesadilla);
   pedirPoder = false;
   // Aura alrededor de la capibara (los bambúes del panda se crean al dibujar)
   aura = null;
@@ -886,6 +904,7 @@ function dibujarPartida(dt, tiempo) {
                       serpiente: crearSerpiente, escorpion: crearEscorpion, torreta: crearTorreta, robotote: crearRobotote }[e.tipo];
       m = crear ? crear() : crearRata(e.jefe);
       m.tipo = e.tipo;
+      m.escalaBase = m.raiz.scale.x; // algunos ya vienen grandes (Ratota, Robotote...)
       if (!e.jefe) sinSombra(m.raiz); // solo los jefes hacen sombra: son muchos enemigos
     }
     if (!modelosEnemigos.has(e.id)) {
@@ -908,6 +927,15 @@ function dibujarPartida(dt, tiempo) {
     const grande = e.tipo === "hiena" || e.tipo === "zorro" || e.tipo === "maquina";
     if (e.golpeada > 0 && !grande) m.cuerpo.scale.set(1.25, 0.7, 1.25);
     else if (e.tipo !== "sapo" && !grande) m.cuerpo.scale.set(1, 1, 1);
+    // Pesadilla: los élite y los gigantes son más grandes; los élite tienen un aro rojo en el piso
+    m.raiz.scale.setScalar(m.escalaBase * (e.escala || 1));
+    if (e.elite && !m.aroElite) {
+      m.aroElite = new THREE.Mesh(geoAroElite, matAroElite);
+      m.aroElite.rotation.x = -Math.PI / 2;
+      m.aroElite.position.y = 0.05;
+      m.raiz.add(m.aroElite);
+    }
+    if (m.aroElite) m.aroElite.visible = !!e.elite;
     // Estrellitas sobre los aturdidos por el cascabel
     if (e.aturdida > 0 && !m.estrellas) {
       m.estrellas = crearEstrellas();
@@ -1023,6 +1051,12 @@ function dibujarPartida(dt, tiempo) {
   // Si se está quemando en la lava, se pone rojito
   if (j.quemandose && Math.floor(tiempo * 10) % 2 === 0) raiz.visible = false;
 
+  // Caos de la Pesadilla: en el apagón solo se ve cerquita; si enloquecen, la cámara tiembla
+  const caos = partida.caos ? partida.caos.tipo : null;
+  const lejosNiebla = caos === "apagon" ? 14 : 55;
+  escena.fog.far += (lejosNiebla - escena.fog.far) * Math.min(1, dt * 3);
+  escena.fog.near = Math.min(22, escena.fog.far - 10);
+
   // Las flechas de las bandas se mueven
   if (partida.mundo === "fabrica") for (const t of bandasDibujadas) t.offset.y -= dt * 3 / 2.4;
 
@@ -1088,6 +1122,7 @@ function dibujarPartida(dt, tiempo) {
     if (ev.tipo === "zorro") avisar("¡Llegó Zorrevolo!");
     if (ev.tipo === "duo") avisar("¡Llegaron Hienerisa y Zorrevolo!");
     if (ev.tipo === "fusion") avisar("¡Se fusionaron!");
+    if (ev.tipo === "caos") avisar(ev.nombre);
     if (ev.tipo === "finalVencido") avisar(ev.vez === 1 ? "¡Vencido! Vuelve en 3 minutos..." : "¡Otra vez! Y va a volver más fuerte...");
     if (ev.tipo === "furia") {
       avisar({ hiena: "¡Hienerisa se enfureció!", zorro: "¡Zorrevolo se enfureció!", maquina: "¡La Máquina se enfureció!" }[ev.quien]);
@@ -1247,6 +1282,10 @@ function bucle() {
     const j = partida.jugador;
     destinoCamara.set(j.x, 11, j.z + 12);
     camara.position.lerp(destinoCamara, 0.1);
+    if (partida.caos && partida.caos.tipo === "locura") {
+      camara.position.x += (Math.random() - 0.5) * 0.35; // temblor
+      camara.position.y += (Math.random() - 0.5) * 0.35;
+    }
     camara.lookAt(j.x, 1, j.z);
   }
 
