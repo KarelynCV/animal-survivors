@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Animal Survivors</title>
-<meta name="claude:search" content="Juego web 3D tipo survivor con animalitos estilo chibi. Se escoge entre panda, gato, pingüino, capibara, mapache, pug, pato o dinosaurio y se sobrevive a hordas de ratas en un basurero, moviéndose con WASD o flechas, o con un joystick táctil en el celular. Hay ratas, sapos que saltan y cuervos que vuelan, y suena una musiquita alegre. Al subir de nivel se escoge una de tres tarjetas de mejora, a los 2:00 llega la Ratota, un mini jefe con corona, y a los 5:00 Hienerisa, la hiena jefa final que lanza bombas y fabrica robots; si la vences ganas el Basurero. En el Mundo 2, La Fábrica, hay bandas transportadoras, robots, serpientes y escorpiones, el Robotote con sombrero de copa y Zorrevolo, el zorro mecánico que lanza láseres, embiste y pone torretas. En el Mundo 3, La Guarida, un volcán con lava y alarmas, llegan Hienerisa y Zorrevolo juntos y al final se fusionan en una máquina gigante. Cada animalito ataca solo (bambúes, arañazos, balones, basura, burbujas, aura, ladridos o fuego), las ratas sueltan galletas y al recogerlas se sube de nivel. Muestra la vida, el nivel, el tiempo sobrevivido y el récord. Las galletas se ahorran entre partidas para comprar mejoras en la tienda y desbloquear animalitos y mundos. Hecho con Three.js, parecido a Vampire Survivors o Survivor.io.">
+<meta name="claude:search" content="Juego web 3D tipo survivor con animalitos estilo chibi. Se escoge entre panda, gato, pingüino, capibara, mapache, pug, pato o dinosaurio y se sobrevive a hordas de ratas en un basurero, moviéndose con WASD o flechas, o con un joystick táctil en el celular. Hay ratas, sapos que saltan y cuervos que vuelan, y suena una musiquita alegre. Al subir de nivel se escoge una de tres tarjetas de mejora, a los 2:00 llega la Ratota, un mini jefe con corona, y a los 5:00 Hienerisa, la hiena jefa final que lanza bombas y fabrica robots; si la vences ganas el Basurero. En el Mundo 2, La Fábrica, hay bandas transportadoras, robots, serpientes y escorpiones, el Robotote con sombrero de copa y Zorrevolo, el zorro mecánico que lanza láseres, embiste y pone torretas. En el Mundo 3, La Guarida, un volcán con lava y alarmas, llegan Hienerisa y Zorrevolo juntos y al final se fusionan en una máquina gigante. Cada animalito ataca solo (bambúes, arañazos, balones, basura, burbujas, aura, ladridos o fuego), las ratas sueltan galletas y al recogerlas se sube de nivel. Muestra la vida, el nivel, el tiempo sobrevivido y el récord. Las galletas dan experiencia; las huellitas doradas se ahorran entre partidas para comprar mejoras de cada animalito en la tienda. Hecho con Three.js, parecido a Vampire Survivors o Survivor.io.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -98,7 +98,7 @@
     <div class="fila-jugar">
       <button id="btnJugar" class="principal">¡A jugar!</button>
       <button id="btnSinFin" aria-pressed="false">∞ Sin Fin</button>
-      <button id="btnTienda"><i class="icono-galleta"></i> <b id="bancoGalletas">0</b> · Tienda</button>
+      <button id="btnTienda"><i class="icono-huellita"></i> <b id="bancoHuellitas">0</b> · Tienda</button>
     </div>
     <p class="ayuda">Computador: WASD o flechas · E: poder especial · Esc: pausa · M: sonido · Celular: arrastra el dedo</p>
   </div>
@@ -130,6 +130,13 @@
   .icono-galleta { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--tinta);
     background: radial-gradient(circle at 35% 35%, #5a3420 0 2px, transparent 3px),
                 radial-gradient(circle at 65% 60%, #5a3420 0 2px, transparent 3px), #d9a066; }
+  /* Huellita dorada: una patita de oro con borde oscuro (almohadilla y cuatro deditos) */
+  .icono-huellita { width: 20px; height: 18px; flex: none;
+    background: radial-gradient(ellipse 5px 4.2px at 50% 70%, #ffc93c 80%, var(--tinta) 82% 100%, transparent 102%),
+                radial-gradient(ellipse 2.4px 3px at 16% 40%, #ffc93c 70%, var(--tinta) 72% 100%, transparent 104%),
+                radial-gradient(ellipse 2.4px 3px at 38% 18%, #ffc93c 70%, var(--tinta) 72% 100%, transparent 104%),
+                radial-gradient(ellipse 2.4px 3px at 62% 18%, #ffc93c 70%, var(--tinta) 72% 100%, transparent 104%),
+                radial-gradient(ellipse 2.4px 3px at 84% 40%, #ffc93c 70%, var(--tinta) 72% 100%, transparent 104%); }
   .barra-nivel { height: 12px; margin-top: 2px; }
   #barraNivel { height: 100%; width: 0%; background: var(--acento); transition: width 0.15s; }
   #cartelPoder { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 15px; }
@@ -164,7 +171,8 @@
     <span id="textoVida">150 / 150</span>
     <div class="fila-nivel">
       <b id="hudNivel">Nivel 1</b>
-      <span class="contador"><i class="icono-galleta"></i><b id="hudGalletas">0</b></span>
+      <span class="contador"><i class="icono-galleta" title="Galletas (experiencia)"></i><b id="hudGalletas">0</b>
+        <i class="icono-huellita" title="Huellitas doradas"></i><b id="hudHuellitas">0</b></span>
     </div>
     <div class="barra barra-nivel"><div id="barraNivel"></div></div>
     <div id="cartelPoder">
@@ -300,8 +308,8 @@
 </style>
 <div id="tienda" class="oculto">
   <div class="tarjeta-fin">
-    <h2>Tienda</h2>
-    <div class="saldo"><i class="icono-galleta"></i><span id="tiendaGalletas">0</span> galletas</div>
+    <h2 id="tituloTienda">Tienda</h2>
+    <div class="saldo"><i class="icono-huellita"></i><span id="tiendaHuellitas">0</span> huellitas doradas</div>
     <div id="productos"></div>
     <div class="acciones"><button id="btnCerrarTienda" class="principal">Volver</button></div>
   </div>

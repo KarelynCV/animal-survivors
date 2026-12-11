@@ -173,6 +173,13 @@ const sonidos = {
     [523, 523, 523, 659, 784, 659, 784, 1047].forEach((f, i) =>
       nota({ frecuencia: f, duracion: i === 7 ? 0.6 : 0.14, onda: "triangle", volumen: 0.2, retraso: i * 0.14 }));
   },
+  huellita(ev) {
+    if (!sePuede("huellita", 0.08)) return;
+    // ¡Tlin-tlin! Como de moneda
+    nota({ frecuencia: 988, duracion: 0.08, onda: "square", volumen: 0.07 });
+    nota({ frecuencia: 1319, duracion: 0.18, onda: "square", volumen: 0.07, retraso: 0.07 });
+    if (ev.valor >= 5) nota({ frecuencia: 1760, duracion: 0.25, onda: "triangle", volumen: 0.08, retraso: 0.16 });
+  },
   objeto() {
     nota({ frecuencia: 1320, hasta: 1760, duracion: 0.12, onda: "triangle", volumen: 0.15 });
   },

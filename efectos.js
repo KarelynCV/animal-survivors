@@ -334,6 +334,25 @@ export function crearAvisoEmbestida(largo) {
   return grupo;
 }
 
+// ===== Huellita dorada: una patita de oro (almohadilla grande y cuatro deditos), flotando y girando =====
+const matHuellita = toon(0xffc93c, true);
+export function crearHuellita(valor) {
+  const raiz = new THREE.Group();
+  const huella = new THREE.Group();
+  huella.position.y = 0.6;
+  raiz.add(huella);
+  // Almohadilla grande, gordita y un poquito plana (parada, de frente)
+  huella.add(pieza(figura(THREE.SphereGeometry, 0.2, 16, 12), matHuellita, 0, -0.08, 0, 1.25, 1, 0.5, true));
+  // Cuatro deditos en arco encima
+  for (const [x, y] of [[-0.27, 0.15], [-0.1, 0.28], [0.1, 0.28], [0.27, 0.15]]) {
+    huella.add(pieza(figura(THREE.SphereGeometry, 0.09, 12, 8), matHuellita, x, y, 0, 1, 1.2, 0.5, true));
+  }
+  juntarQuietas(huella, [], "huellita");
+  raiz.scale.setScalar(valor >= 5 ? 1.6 : 1); // las de los jefes son más grandes
+  raiz.userData.moneda = huella;
+  return raiz;
+}
+
 // ===== Bambú que gira alrededor del panda =====
 export function crearBambuOrbita() {
   const grupo = new THREE.Group();
@@ -455,6 +474,8 @@ export function mostrarEvento(ev) {
     anillo.position.set(ev.x, 0.1, ev.z);
     agregar(anillo, material, 0.35, 0.8, (f) => anillo.scale.setScalar(0.3 + f * ev.radio));
     if (ev.grande) chispas(ev.x, 1, ev.z, 0xfff1b0, 14, 3, ev.radio * 0.8, 0.6); // bazucazo
+  } else if (ev.tipo === "huellita") {
+    chispas(ev.x, 0.8, ev.z, 0xffcf3d, ev.valor >= 5 ? 14 : 5, 1, 1.4, 0.5);
   } else if (ev.tipo === "objeto" || ev.tipo === "poderListo") {
     chispas(ev.x, 0.8, ev.z, 0xffd54f, ev.tipo === "objeto" ? 6 : 14, 1, 1.4, 0.5);
   } else if (ev.tipo === "aterrizaje") {

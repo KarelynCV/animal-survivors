@@ -6,9 +6,9 @@ import { crearPersonaje, crearRata, crearSapo, crearCuervo, crearHiena, crearRob
 import { crearMaquina, animarMaquina, crearZorro, animarZorro, crearSerpiente, animarSerpiente, crearEscorpion, animarEscorpion, crearTorreta, animarTorreta, crearRobotote } from "./personajes.js";
 import { PERSONAJES, PODERES, OBJETOS_PARA_PODER, RADIO_CUPULA, MUNDOS, LASER, EMBESTIDA, BOMBA_RADIO, crearPartida, actualizar, galletasParaSubir, ataqueDe, elegirMejora } from "./logica.js";
 import { TIENDA, DESBLOQUEOS, TEXTO_MUNDO_BLOQUEADO, precioMejora, cargarProgreso, personajeDisponible, mundoDisponible,
-         comprarPersonaje, comprarMejora, terminarConProgreso, MUNDOS_ORDEN, tieneMedalla, contarMedallas } from "./progreso.js";
+         comprarPersonaje, comprarMejora, terminarConProgreso, MUNDOS_ORDEN, tieneMedalla, contarMedallas, nivelMejora } from "./progreso.js";
 import { iniciarSonido, sonar, empezarMusica, pararMusica, alternarSilencio, estaSilenciado } from "./sonido.js";
-import { crearGalleta, crearComida, crearBomba, crearProyectil, crearBambuOrbita, crearAura, crearObjetoPoder, crearCohete, crearCupula, crearOla, crearEstrellas, crearMarca, crearBala, crearLaser, crearAvisoEmbestida, iniciarEfectos, mostrarEvento, actualizarEfectos, limpiarEfectos } from "./efectos.js";
+import { crearGalleta, crearComida, crearBomba, crearProyectil, crearBambuOrbita, crearAura, crearObjetoPoder, crearCohete, crearCupula, crearOla, crearEstrellas, crearMarca, crearBala, crearLaser, crearAvisoEmbestida, crearHuellita, iniciarEfectos, mostrarEvento, actualizarEfectos, limpiarEfectos } from "./efectos.js";
 
 // ===== Escena, cámara y renderizador =====
 const escena = new THREE.Scene();
@@ -332,6 +332,7 @@ const bambues = []; // se crean según cuántos tenga (con la tarjeta "Otro bamb
 let aura = null;
 // Poderes especiales: objetos en el mapa, cohetes del dino y efectos que se prenden y apagan
 const modelosObjetos = new Map();
+const modelosHuellitas = new Map();
 const modelosBalas = new Map();
 const modelosLaseres = new Map();
 const avisoEmbestida = crearAvisoEmbestida(EMBESTIDA.rapidez * EMBESTIDA.dura);
@@ -404,12 +405,12 @@ function pintarBloqueos() {
   $("btnSinFin").setAttribute("aria-pressed", String(sinFin));
   $("btnSinFin").title = sinFinAbierto ? "Al vencer al jefe sigues jugando, y vuelve más fuerte" : "Gana este mundo para abrir el Sin Fin";
   for (const b of $("mundos").children) b.classList.toggle("bloqueado", !mundoDisponible(progreso, b.dataset.mundo));
-  $("bancoGalletas").textContent = progreso.galletas;
+  $("bancoHuellitas").textContent = progreso.huellitas;
   const boton = $("btnJugar");
   const regla = DESBLOQUEOS[elegido];
   if (!personajeDisponible(progreso, elegido) && regla.tipo === "compra") {
-    boton.textContent = `Comprar por ${regla.precio} galletas`;
-    boton.disabled = progreso.galletas < regla.precio;
+    boton.textContent = `Comprar por ${regla.precio} huellitas`;
+    boton.disabled = progreso.huellitas < regla.precio;
   } else {
     boton.textContent = puedeJugar() ? "¡A jugar!" : "Bloqueado";
     boton.disabled = !puedeJugar();
@@ -421,7 +422,7 @@ function puedeJugar() {
 // Qué tiene que hacer para desbloquear un animalito
 function textoDesbloqueo(id) {
   const regla = DESBLOQUEOS[id];
-  if (regla.tipo === "compra") return `Cuesta ${regla.precio} galletas`;
+  if (regla.tipo === "compra") return `Cuesta ${regla.precio} huellitas doradas`;
   if (regla.tipo === "mision") return `${regla.texto} (llevas ${progreso.totalGalletas})`;
   return regla.texto;
 }
@@ -465,7 +466,7 @@ function empezarPartida() {
   iniciarSonido();
   empezarMusica();
   limpiarEnemigos();
-  partida = crearPartida(elegido, mundoElegido, progreso.mejoras, sinFin);
+  partida = crearPartida(elegido, mundoElegido, progreso.mejoras[elegido] || {}, sinFin);
   pedirPoder = false;
   // Aura alrededor de la capibara (los bambúes del panda se crean al dibujar)
   aura = null;
@@ -509,10 +510,10 @@ function terminarPartida() {
   $("finTiempo").textContent = formatoTiempo(partida.tiempo);
   const mundo = partida.mundo;
   // Las galletas se ahorran para la tienda; ganar un mundo da 100 de premio
-  const ganadas = partida.galletasRecogidas + partida.finalesVencidos * 100; // 100 de premio por cada jefe final
-  const { nuevos, medallaNueva } = terminarConProgreso(progreso, ganadas, mundo, partida.ganada, Object.keys(PERSONAJES), elegido);
-  let textoGalletas = `+${ganadas} galletas para la tienda (tienes ${progreso.galletas})`;
-  if (medallaNueva) textoGalletas += ` · ¡Medalla nueva para ${PERSONAJES[elegido].nombre}!`;
+  const { nuevos, medallaNueva, ganadas } = terminarConProgreso(progreso, partida.huellitas, partida.galletasRecogidas,
+    mundo, partida.ganada, Object.keys(PERSONAJES), elegido);
+  let textoGalletas = `+${ganadas} huellitas doradas (tienes ${progreso.huellitas})`;
+  if (medallaNueva) textoGalletas += ` · ¡Medalla nueva para ${PERSONAJES[elegido].nombre}! (+50 huellitas)`;
   for (const id of nuevos) textoGalletas += ` · ¡Desbloqueaste: ${PERSONAJES[id].nombre}!`;
   if (partida.ganada && mundo !== "guarida") textoGalletas += " · ¡Abriste el siguiente mundo!";
   $("finGalletas").textContent = textoGalletas;
@@ -548,6 +549,8 @@ function limpiarEnemigos() {
   modelosCohetes.clear();
   for (const m of modelosBalas.values()) escena.remove(m);
   modelosBalas.clear();
+  for (const m of modelosHuellitas.values()) escena.remove(m);
+  modelosHuellitas.clear();
   for (const m of modelosLaseres.values()) escena.remove(m);
   modelosLaseres.clear();
   avisoEmbestida.visible = false;
@@ -575,13 +578,22 @@ $("btnOtraVez").addEventListener("click", empezarPartida);
 $("btnCambiar").addEventListener("click", mostrarSeleccion);
 
 // ===== Tienda =====
+// La tienda es del animalito escogido: lo que se compra es solo para él
 function mostrarTienda() {
-  $("tiendaGalletas").textContent = progreso.galletas;
+  $("tituloTienda").textContent = "Tienda de " + PERSONAJES[elegido].nombre;
+  $("tiendaHuellitas").textContent = progreso.huellitas;
   const caja = $("productos");
   caja.innerHTML = "";
+  if (!personajeDisponible(progreso, elegido)) {
+    const aviso = document.createElement("p");
+    aviso.textContent = "🔒 Primero desbloquea a " + PERSONAJES[elegido].nombre + ": " + textoDesbloqueo(elegido);
+    caja.appendChild(aviso);
+  }
   for (const id of Object.keys(TIENDA)) {
-    const datos = TIENDA[id];
-    const nivel = progreso.mejoras[id] || 0;
+    if (!personajeDisponible(progreso, elegido)) break;
+    const datos = { ...TIENDA[id] };
+    if (id === "poder") datos.nombre = PODERES[elegido].nombre + " más fuerte";
+    const nivel = nivelMejora(progreso, elegido, id);
     const fila = document.createElement("div");
     fila.className = "producto";
     // Textos fijos del juego, nada que venga de afuera
@@ -603,9 +615,9 @@ function mostrarTienda() {
     } else {
       const precio = precioMejora(nivel);
       boton.textContent = `Comprar · ${precio}`;
-      boton.disabled = progreso.galletas < precio;
+      boton.disabled = progreso.huellitas < precio;
       boton.addEventListener("click", () => {
-        if (comprarMejora(progreso, id)) {
+        if (comprarMejora(progreso, elegido, id)) {
           sonar("tarjeta");
           mostrarTienda();
         }
@@ -864,6 +876,14 @@ function dibujarPartida(dt, tiempo) {
     b.chispa.scale.setScalar(0.6 + Math.random() * 0.8);
   });
 
+  // Huellitas doradas en el piso: flotan y giran
+  sincronizar(partida.huellitasSueltas, modelosHuellitas, (h) => crearHuellita(h.valor), (h, m) => {
+    m.position.set(h.x, 0, h.z);
+    m.userData.moneda.position.y = 0.6 + Math.sin(tiempo * 4 + h.id) * 0.1;
+    m.userData.moneda.rotation.y = tiempo * 3;
+    m.visible = h.edad < 35 || Math.floor(tiempo * 8) % 2 === 0; // parpadea antes de desaparecer
+  });
+
   // Objetos del poder especial: flotan, giran y brillan
   const tipoObjeto = PODERES[j.personaje].objeto;
   sincronizar(partida.objetos, modelosObjetos, () => crearObjetoPoder(tipoObjeto), (o, m) => {
@@ -986,6 +1006,7 @@ function dibujarPartida(dt, tiempo) {
       avisar({ hiena: "¡Hienerisa se enfureció!", zorro: "¡Zorrevolo se enfureció!", maquina: "¡La Máquina se enfureció!" }[ev.quien]);
     }
     if (ev.tipo === "poderListo") avisar("¡Poder listo! Presiona E");
+    if (ev.tipo === "huellita" && ev.valor >= 5) avisar(`¡+${ev.valor} huellitas doradas!`);
     if (ev.tipo === "poder") avisar("¡" + ev.nombre + "!");
   }
   partida.eventos = []; // ya se mostraron; así no se repiten
@@ -1000,6 +1021,7 @@ function dibujarPartida(dt, tiempo) {
   ponerTexto("hudNivel", "Nivel " + j.nivel);
   ponerEstilo("barraNivel", "width", Math.round((j.experiencia / galletasParaSubir(j.nivel)) * 100) + "%");
   ponerTexto("hudGalletas", String(j.galletas));
+  ponerTexto("hudHuellitas", String(partida.huellitas));
   ponerTexto("hudRatas", "Enemigos vencidos: " + partida.ratasVencidas);
   // Objetos juntados para el poder: 3 bolitas que se llenan
   const listo = j.objetos >= OBJETOS_PARA_PODER;

@@ -54,6 +54,12 @@ export const PODERES = {
   dino:     { nombre: "Bazucazo",       objeto: "bazuca" }
 };
 export const OBJETOS_PARA_PODER = 3;
+
+// ===== Huellitas doradas: la moneda de la tienda =====
+const PROB_HUELLITA = 1 / 25;   // un enemigo normal suelta una de vez en cuando
+const HUELLITAS_MINI_JEFE = 5;  // la Ratota y el Robotote
+const HUELLITAS_JEFE_FINAL = 25;
+const HUELLITAS_POR_MINUTO = 2; // por aguantar
 const CADA_OBJETO = 18;       // segundos entre objetos que aparecen en el mapa
 export const RADIO_CUPULA = 2.6; // cúpula del mapache
 const COHETE = { rapidez: 16, radio: 5, dano: 300 }; // bazucazo del dino
@@ -320,7 +326,7 @@ function distancia(a, b) {
 }
 
 // ===== Crear y avanzar la partida =====
-// "tienda" son los niveles de las mejoras permanentes compradas (vida, patas, iman, fuerza)
+// "tienda" son los niveles de las mejoras compradas para este animalito (vida, patas, iman, fuerza, poder)
 // "sinFin" en true: al vencer al jefe final la partida sigue, y vuelve más fuerte cada 3 minutos
 export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}, sinFin = false) {
   const datos = PERSONAJES[idPersonaje];
@@ -335,7 +341,10 @@ export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}, sinFi
     proximaRata: 1.5,      // en cuántos segundos aparece la siguiente rata
     siguienteId: 1,        // cada cosa (rata, galleta, proyectil) tiene un número único
     ratasVencidas: 0,
-    galletasRecogidas: 0,  // las que se suman al banco de la tienda al terminar
+    galletasRecogidas: 0,  // para la misión del pato
+    huellitas: 0,          // huellitas doradas ganadas en esta partida
+    huellitasSueltas: [],  // las que están tiradas en el piso
+    minutosPagados: 0,     // minutos que ya dieron sus huellitas
     proximoJefe: PRIMER_JEFE,
     jefeFinalLlego: false, // Hienerisa, Zorrevolo o los dos, según el mundo
     proximoFinal: LLEGA_HIENA, // cuándo llega el jefe final (en el Sin Fin vuelve cada 3 minutos)
@@ -362,6 +371,7 @@ export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}, sinFi
       velocidadBase: velocidad,
       imanBase: 1 + 0.15 * n("iman"),    // de la tienda
       fuerzaBase: 1 + 0.05 * n("fuerza"), // de la tienda
+      poderBase: 1 + 0.15 * n("poder"),   // de la tienda: el poder especial dura y pega más
       mejoras: {},         // cuántas veces ha escogido cada tarjeta
       objetos: 0,          // objetos juntados para el poder especial (3 = listo)
       // Cuánto le queda a cada efecto de los poderes (en segundos)
@@ -410,6 +420,7 @@ export function actualizar(partida, entrada, dt) {
   morder(partida, dt);
   moverGalletas(partida, dt);
   recogerComida(partida, dt);
+  moverHuellitas(partida, dt);
   moverObjetos(partida, dt);
   quitarVencidas(partida);
   if (partida.nivelesPendientes > 0 && !partida.terminada) sacarOpciones(partida);
@@ -759,6 +770,13 @@ function danar(partida, e, cantidad) {
     }
     // La Ratota suelta un objeto del poder especial
     if (e.tipo === "ratota" || e.tipo === "robotote") soltarObjeto(partida, e.x + 1, e.z);
+    // Huellitas doradas: los jefes siempre, los demás de vez en cuando (las torretas no)
+    if (FINALES.includes(e.tipo)) { // directo al bolsillo: la partida puede terminar en ese mismo momento
+      partida.huellitas += HUELLITAS_JEFE_FINAL;
+      partida.eventos.push({ tipo: "huellita", valor: HUELLITAS_JEFE_FINAL, x: e.x, z: e.z });
+    }
+    else if (e.jefe) soltarHuellita(partida, e.x - 1, e.z, HUELLITAS_MINI_JEFE);
+    else if (e.tipo !== "torreta" && Math.random() < PROB_HUELLITA) soltarHuellita(partida, e.x, e.z, 1);
     // A veces suelta comidita (la Ratota siempre)
     if (e.jefe || Math.random() < PROB_COMIDA) {
       partida.comidas.push({ id: partida.siguienteId++, tipo: Math.random() < 0.5 ? "manzana" : "sanduche",
@@ -1261,6 +1279,37 @@ function moverGalletas(partida, dt) {
   partida.galletas = partida.galletas.filter((g) => !g.recogida && !(g.regada && g.edad > 6) && distancia(j, g) < 40);
 }
 
+// ===== Huellitas doradas =====
+function soltarHuellita(partida, x, z, valor) {
+  partida.huellitasSueltas.push({ id: partida.siguienteId++, x: x, z: z, valor: valor, edad: 0 });
+}
+
+// El imán también las atrae; si nadie las recoge en 40 segundos, desaparecen.
+// Además, cada minuto que aguanta da 2 huellitas.
+function moverHuellitas(partida, dt) {
+  const j = partida.jugador;
+  for (const h of partida.huellitasSueltas) {
+    h.edad += dt;
+    const d = distancia(j, h);
+    if (d < IMAN * j.imanBase * (1 + 0.5 * (j.mejoras.iman || 0))) {
+      h.x += ((j.x - h.x) / (d || 1)) * Math.min(9 * dt, d);
+      h.z += ((j.z - h.z) / (d || 1)) * Math.min(9 * dt, d);
+    }
+    if (distancia(j, h) < 0.7) {
+      h.recogida = true;
+      partida.huellitas += h.valor;
+      partida.eventos.push({ tipo: "huellita", valor: h.valor, x: h.x, z: h.z });
+    }
+  }
+  partida.huellitasSueltas = partida.huellitasSueltas.filter((h) => !h.recogida && h.edad < 40);
+  const minutos = Math.floor(partida.tiempo / 60);
+  if (minutos > partida.minutosPagados) {
+    partida.minutosPagados = minutos;
+    partida.huellitas += HUELLITAS_POR_MINUTO;
+    partida.eventos.push({ tipo: "huellita", valor: HUELLITAS_POR_MINUTO, x: j.x, z: j.z });
+  }
+}
+
 // ===== Comidita: cura al tocarla (el imán no la atrae, toca ir por ella) =====
 function recogerComida(partida, dt) {
   const j = partida.jugador;
@@ -1336,11 +1385,11 @@ function usarPoder(partida) {
     // Bambuzazo: onda que daña y empuja, y 8 s de golpes al doble
     for (const e of partida.enemigos) {
       if (distancia(j, e) < 6 + e.radio) {
-        danar(partida, e, 60);
+        danar(partida, e, 60 * j.poderBase);
         empujar(e, j, 3);
       }
     }
-    j.fuerte = 8;
+    j.fuerte = 8 * j.poderBase;
   } else if (quien === "gato") {
     j.salto = 1.0; // al caer aturde (ver actualizarPoderes)
   } else if (quien === "pinguino") {
@@ -1351,19 +1400,19 @@ function usarPoder(partida) {
     partida.proyectiles.push({
       id: partida.siguienteId++, tipo: "dorado", x: j.x, z: j.z,
       vx: Math.sin(direccion) * 14, vz: Math.cos(direccion) * 14,
-      dano: ataque.dano * 3, rebotes: 10, frena: 0, vida: 3, ultimo: null
+      dano: ataque.dano * 3 * j.poderBase, rebotes: 10, frena: 0, vida: 3, ultimo: null
     });
-    j.punteria = 6;
+    j.punteria = 6 * j.poderBase;
   } else if (quien === "capibara") {
-    j.zen = 10;
+    j.zen = 10 * j.poderBase;
   } else if (quien === "mapache") {
-    j.cupula = 5;
+    j.cupula = 5 * j.poderBase;
   } else if (quien === "pug") {
     // Guauzazo: los pequeños desaparecen y los demás salen corriendo
     for (const e of partida.enemigos) {
       if (distancia(j, e) > 16) continue;
       if (e.jefe) {
-        danar(partida, e, 40);
+        danar(partida, e, 40 * j.poderBase);
         empujar(e, j, 6);
       } else if (e.tipo === "sapo") {
         empujar(e, j, 6);
@@ -1374,7 +1423,7 @@ function usarPoder(partida) {
     }
   } else if (quien === "pato") {
     // Piscinazo: se sube a una ola que va hacia donde mira
-    j.ola = 2;
+    j.ola = 2 * j.poderBase;
     j.olaX = Math.sin(j.angulo);
     j.olaZ = Math.cos(j.angulo);
     j.golpeadasOla = [];
@@ -1384,7 +1433,7 @@ function usarPoder(partida) {
     const objetivo = jefe || rataMasCercana(partida, j, 18);
     const destino = objetivo || { x: j.x + Math.sin(j.angulo) * 8, z: j.z + Math.cos(j.angulo) * 8 };
     const lejos = distancia(j, destino);
-    partida.cohetes.push({ id: partida.siguienteId++, desdeX: j.x, desdeZ: j.z, x: destino.x, z: destino.z,
+    partida.cohetes.push({ id: partida.siguienteId++, desdeX: j.x, desdeZ: j.z, x: destino.x, z: destino.z, fuerza: j.poderBase,
                            vuelo: 0, total: Math.max(0.3, lejos / COHETE.rapidez) });
     // El retroceso lo empuja hacia atrás
     const atras = Math.atan2(j.x - destino.x, j.z - destino.z);
@@ -1406,6 +1455,7 @@ function actualizarPoderes(partida, dt) {
         if (distancia(j, e) < 5 + e.radio) e.aturdida = 3;
       }
       partida.eventos.push({ tipo: "aterrizaje", x: j.x, z: j.z });
+      for (const e of partida.enemigos) if (e.aturdida > 0) e.aturdida = 3 * j.poderBase;
     }
   }
   // Paz zen: cura poquito a poco a todos
@@ -1426,7 +1476,7 @@ function actualizarPoderes(partida, dt) {
       if (adelante > -1 && adelante < 2.5 && deLado < 4) {
         if (!j.golpeadasOla.includes(e.id)) {
           j.golpeadasOla.push(e.id);
-          danar(partida, e, 50);
+          danar(partida, e, 50 * j.poderBase);
         }
         if (!e.jefe) { // la ola las lleva por delante
           e.x = j.x + j.olaX * 2.5 + j.olaZ * (rx * j.olaZ - rz * j.olaX);
@@ -1448,7 +1498,7 @@ function moverCohetes(partida, dt) {
       c.exploto = true;
       partida.eventos.push({ tipo: "explosion", x: c.x, z: c.z, radio: COHETE.radio, grande: true });
       for (const e of partida.enemigos) {
-        if (distancia(c, e) < COHETE.radio + e.radio) danar(partida, e, COHETE.dano);
+        if (distancia(c, e) < COHETE.radio + e.radio) danar(partida, e, COHETE.dano * (c.fuerza || 1));
       }
     }
   }

@@ -1,19 +1,24 @@
 // progreso.js
-// Lo que se guarda entre partidas, en este navegador: las galletas ahorradas,
-// las mejoras compradas en la tienda y lo que se ha desbloqueado.
+// Lo que se guarda entre partidas, en este navegador: las huellitas doradas ahorradas,
+// las mejoras compradas para cada animalito y lo que se ha desbloqueado.
 
 const CLAVE = "animalSurvivorsProgreso";
 
-// ===== Tienda: mejoras permanentes (sirven en todas las partidas) =====
+// ===== Tienda: mejoras permanentes de cada animalito (se compran con huellitas doradas) =====
+// "poder" cambia de nombre según el animalito (por ejemplo, "Bambuzazo más fuerte")
 export const TIENDA = {
-  vida:   { nombre: "Más vida",        desc: "+10 de vida máxima",            max: 5 },
-  patas:  { nombre: "Patitas veloces", desc: "Te mueves 4% más rápido",       max: 5 },
-  iman:   { nombre: "Imán grande",     desc: "Atraes galletas 15% más lejos", max: 5 },
-  fuerza: { nombre: "Más fuerza",      desc: "Tus ataques hacen 5% más daño", max: 5 }
+  vida:   { nombre: "Más vida",        desc: "+10 de vida máxima",                   max: 5 },
+  patas:  { nombre: "Patitas veloces", desc: "Te mueves 4% más rápido",              max: 5 },
+  iman:   { nombre: "Imán grande",     desc: "Atraes cosas 15% más lejos",           max: 5 },
+  fuerza: { nombre: "Más fuerza",      desc: "Tus ataques hacen 5% más daño",        max: 5 },
+  poder:  { nombre: "Poder más fuerte", desc: "Tu poder especial dura y pega 15% más", max: 5 }
 };
-// Cada nivel cuesta más que el anterior: 50, 100, 150, 200, 250
+// Cada nivel cuesta más que el anterior: 5, 10, 15, 20, 25 huellitas
 export function precioMejora(nivelActual) {
-  return 50 * (nivelActual + 1);
+  return 5 * (nivelActual + 1);
+}
+export function nivelMejora(progreso, personaje, id) {
+  return (progreso.mejoras[personaje] || {})[id] || 0;
 }
 
 // ===== Cómo se desbloquea cada animalito =====
@@ -23,8 +28,8 @@ export const DESBLOQUEOS = {
   capibara: { tipo: "mundo", mundo: "basurero", texto: "Vence a Hienerisa en el Basurero" },
   mapache:  { tipo: "mundo", mundo: "fabrica", texto: "Vence a Zorrevolo en la Fábrica" },
   dino:     { tipo: "mundo", mundo: "guarida", texto: "Gana la Guarida" },
-  pug:      { tipo: "compra", precio: 300 },
-  pinguino: { tipo: "compra", precio: 500 },
+  pug:      { tipo: "compra", precio: 60 },   // huellitas doradas
+  pinguino: { tipo: "compra", precio: 100 },
   pato:     { tipo: "mision", meta: 1000, texto: "Recoge 1.000 galletas en total" }
 };
 
@@ -37,10 +42,22 @@ export const TEXTO_MUNDO_BLOQUEADO = {
 
 // ===== Leer y guardar =====
 export function cargarProgreso() {
-  const vacio = { galletas: 0, totalGalletas: 0, comprados: [], mejoras: {}, ganados: {}, medallas: {} };
+  const vacio = { version: 2, huellitas: 0, totalGalletas: 0, comprados: [], mejoras: {}, ganados: {}, medallas: {} };
   let guardado = null;
   try { guardado = JSON.parse(localStorage.getItem(CLAVE)); } catch { /* sin almacenamiento */ }
   const progreso = { ...vacio, ...(guardado || {}) };
+  // Si venía de la versión con galletas: 10 galletas = 1 huellita, y lo que compró se le devuelve
+  if (guardado && !guardado.version) {
+    let galletas = guardado.galletas || 0;
+    for (const id in guardado.mejoras || {}) {
+      for (let nivel = 0; nivel < guardado.mejoras[id]; nivel++) galletas += 50 * (nivel + 1); // lo que costaba antes
+    }
+    progreso.huellitas = Math.floor(galletas / 10);
+    progreso.mejoras = {};
+    progreso.version = 2;
+    delete progreso.galletas;
+    guardarProgreso(progreso);
+  }
   // Los mundos que se ganaron antes de que existiera la tienda también cuentan
   const viejas = { basurero: "animalSurvivorsBasurero", fabrica: "animalSurvivorsFabrica", guarida: "animalSurvivorsGuarida" };
   for (const mundo in viejas) {
@@ -70,19 +87,20 @@ export function mundoDisponible(progreso, mundo) {
 // ===== Acciones (devuelven true si se pudo) =====
 export function comprarPersonaje(progreso, id) {
   const regla = DESBLOQUEOS[id];
-  if (regla.tipo !== "compra" || progreso.comprados.includes(id) || progreso.galletas < regla.precio) return false;
-  progreso.galletas -= regla.precio;
+  if (regla.tipo !== "compra" || progreso.comprados.includes(id) || progreso.huellitas < regla.precio) return false;
+  progreso.huellitas -= regla.precio;
   progreso.comprados.push(id);
   guardarProgreso(progreso);
   return true;
 }
 
-export function comprarMejora(progreso, id) {
-  const nivel = progreso.mejoras[id] || 0;
+export function comprarMejora(progreso, personaje, id) {
+  const nivel = nivelMejora(progreso, personaje, id);
   const precio = precioMejora(nivel);
-  if (nivel >= TIENDA[id].max || progreso.galletas < precio) return false;
-  progreso.galletas -= precio;
-  progreso.mejoras[id] = nivel + 1;
+  if (nivel >= TIENDA[id].max || progreso.huellitas < precio) return false;
+  progreso.huellitas -= precio;
+  if (!progreso.mejoras[personaje]) progreso.mejoras[personaje] = {};
+  progreso.mejoras[personaje][id] = nivel + 1;
   guardarProgreso(progreso);
   return true;
 }
@@ -96,11 +114,13 @@ export function contarMedallas(progreso) {
   return Object.keys(progreso.medallas).length;
 }
 
-// Al terminar una partida: suma las galletas y, si ganó, marca el mundo y la medalla.
-// Devuelve los animalitos que se desbloquearon y si ganó una medalla nueva.
-export function terminarConProgreso(progreso, galletas, mundo, ganada, todos, personaje) {
+export const HUELLITAS_MEDALLA = 50; // premio por una medalla nueva
+
+// Al terminar una partida: guarda las huellitas, cuenta las galletas para la misión del pato
+// y, si ganó, marca el mundo y la medalla. Devuelve los animalitos desbloqueados,
+// si ganó una medalla nueva y cuántas huellitas ganó en total.
+export function terminarConProgreso(progreso, huellitas, galletas, mundo, ganada, todos, personaje) {
   const antes = todos.filter((id) => personajeDisponible(progreso, id));
-  progreso.galletas += galletas;
   progreso.totalGalletas += galletas;
   let medallaNueva = false;
   if (ganada) {
@@ -108,7 +128,9 @@ export function terminarConProgreso(progreso, galletas, mundo, ganada, todos, pe
     medallaNueva = !tieneMedalla(progreso, personaje, mundo);
     progreso.medallas[personaje + ":" + mundo] = true;
   }
+  const ganadas = huellitas + (medallaNueva ? HUELLITAS_MEDALLA : 0);
+  progreso.huellitas += ganadas;
   guardarProgreso(progreso);
   const nuevos = todos.filter((id) => personajeDisponible(progreso, id) && !antes.includes(id));
-  return { nuevos, medallaNueva };
+  return { nuevos, medallaNueva, ganadas };
 }
