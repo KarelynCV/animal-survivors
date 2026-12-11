@@ -7,7 +7,8 @@ import { crearMaquina, animarMaquina, crearZorro, animarZorro, crearSerpiente, a
 import { PERSONAJES, PODERES, OBJETOS_PARA_PODER, RADIO_CUPULA, MUNDOS, LASER, EMBESTIDA, BOMBA_RADIO, crearPartida, actualizar, galletasParaSubir, ataqueDe, elegirMejora } from "./logica.js";
 import { TIENDA, DESBLOQUEOS, TEXTO_MUNDO_BLOQUEADO, precioMejora, cargarProgreso, personajeDisponible, mundoDisponible,
          comprarPersonaje, comprarMejora, terminarConProgreso, MUNDOS_ORDEN, tieneMedalla, contarMedallas, nivelMejora,
-         retoDeHoy, retoHechoHoy } from "./progreso.js";
+         retoDeHoy, retoHechoHoy, comprarAccesorio, ponerAccesorio } from "./progreso.js";
+import { ACCESORIOS, PARTES, ponerAccesorios } from "./accesorios.js";
 import { iniciarSonido, sonar, empezarMusica, pararMusica, alternarSilencio, estaSilenciado } from "./sonido.js";
 import { crearGalleta, crearComida, crearBomba, crearProyectil, crearBambuOrbita, crearAura, crearObjetoPoder, crearCohete, crearCupula, crearOla, crearEstrellas, crearMarca, crearBala, crearLaser, crearAvisoEmbestida, crearHuellita, iniciarEfectos, mostrarEvento, actualizarEfectos, limpiarEfectos } from "./efectos.js";
 
@@ -385,9 +386,7 @@ for (const b of $("mundos").children) b.addEventListener("click", () => elegirMu
 function elegirMundo(mundo) {
   mundoElegido = mundo;
   ponerMundo(mundo);
-  $("tituloMundo").textContent = mundoDisponible(progreso, mundo)
-    ? { basurero: "Mundo 1 · El Basurero", fabrica: "Mundo 2 · La Fábrica", guarida: "Mundo 3 · La Guarida" }[mundo]
-    : "🔒 " + TEXTO_MUNDO_BLOQUEADO[mundo];
+  $("tituloMundo").textContent = mundoDisponible(progreso, mundo) ? "Modo" : "🔒 " + TEXTO_MUNDO_BLOQUEADO[mundo];
   for (const b of $("mundos").children) b.classList.toggle("elegida", b.dataset.mundo === mundo);
   pintarBloqueos();
 }
@@ -442,6 +441,7 @@ function elegirPersonaje(id) {
   if (modeloJugador) escena.remove(modeloJugador.raiz);
   elegido = id;
   modeloJugador = modeloDe(id);
+  ponerAccesorios(modeloJugador, progreso.puestos[id]);
   modeloJugador.raiz.position.set(0, 0, 0);
   modeloJugador.raiz.rotation.y = 0;
   modeloJugador.raiz.visible = true;
@@ -639,11 +639,50 @@ function mostrarTienda() {
     }
     caja.appendChild(fila);
   }
+  mostrarAccesorios();
   $("tienda").classList.remove("oculto");
 }
 function cerrarTienda() {
   $("tienda").classList.add("oculto");
   pintarBloqueos();
+}
+
+// Lista de accesorios: comprar, poner o quitar (en el animalito escogido)
+function mostrarAccesorios() {
+  const caja = $("accesoriosTienda");
+  caja.innerHTML = "";
+  const puestos = progreso.puestos[elegido] || {};
+  for (const id of Object.keys(ACCESORIOS)) {
+    const datos = ACCESORIOS[id];
+    const fila = document.createElement("div");
+    fila.className = "producto";
+    fila.innerHTML = `<b></b><button></button><span class="desc"></span>`;
+    fila.querySelector("b").textContent = datos.nombre;
+    fila.querySelector(".desc").textContent = PARTES[datos.parte];
+    const boton = fila.querySelector("button");
+    const loTiene = progreso.accesorios.includes(id);
+    const puesto = puestos[datos.parte] === id;
+    if (!loTiene) {
+      boton.textContent = `Comprar · ${datos.precio}`;
+      boton.disabled = progreso.huellitas < datos.precio;
+    } else {
+      boton.textContent = puesto ? "Quitar" : "Poner";
+      boton.disabled = !personajeDisponible(progreso, elegido);
+    }
+    boton.addEventListener("click", () => {
+      if (!loTiene) {
+        if (!comprarAccesorio(progreso, id, datos.precio)) return;
+        sonar("tarjeta");
+        if (personajeDisponible(progreso, elegido)) ponerAccesorio(progreso, elegido, datos.parte, id); // se lo pone de una
+      } else {
+        ponerAccesorio(progreso, elegido, datos.parte, puesto ? null : id);
+      }
+      ponerAccesorios(modeloJugador, progreso.puestos[elegido]);
+      $("tiendaHuellitas").textContent = progreso.huellitas;
+      mostrarTienda(); // vuelve a pintar todo con los precios y botones nuevos
+    });
+    caja.appendChild(fila);
+  }
 }
 $("btnTienda").addEventListener("click", mostrarTienda);
 $("btnPesadilla").addEventListener("click", () => {
@@ -1135,6 +1174,27 @@ function revisarCalidad(dtReal) {
   }
 }
 
+// En el inicio el panel tapa una parte de la pantalla: se corre la imagen para que el animalito
+// quede en el centro del espacio libre (a la izquierda del panel, o arriba si el panel está abajo).
+// Devuelve qué tan lejos debe ponerse la cámara para que el animalito quepa completo.
+// El tamaño del panel se mide una sola vez (y otra vez si cambia el tamaño de la ventana),
+// no en cada cuadro, para no hacer trabajar al navegador de más
+let medidaPanel = null;
+addEventListener("resize", () => { medidaPanel = null; });
+function encuadrarInicio() {
+  if (!medidaPanel) medidaPanel = $("panelInicio").getBoundingClientRect();
+  const panel = medidaPanel;
+  const panelAbajo = panel.top > 10;
+  if (panelAbajo) {
+    camara.setViewOffset(innerWidth, innerHeight, 0, panel.height / 2, innerWidth, innerHeight);
+    const libre = innerHeight - panel.height;
+    return 5.2 * Math.max(1, (innerHeight * 0.85) / libre); // más lejos si el espacio es bajito
+  }
+  camara.setViewOffset(innerWidth, innerHeight, panel.width / 2, 0, innerWidth, innerHeight);
+  const libre = innerWidth - panel.width;
+  return 5.2 * Math.max(1, (innerHeight * 0.75) / libre); // más lejos si el espacio es angosto
+}
+
 function bucle() {
   const dtReal = reloj.getDelta();
   revisarCalidad(dtReal);
@@ -1145,10 +1205,13 @@ function bucle() {
     // El personaje elegido gira despacito y la cámara lo mira de cerca
     modeloJugador.raiz.rotation.y += dt * 0.6;
     animarPersonaje(modeloJugador, false, dt, tiempo);
-    destinoCamara.set(0, 2.6, 5.2);
+    const lejos = encuadrarInicio();
+    destinoCamara.set(0, 2.6 * lejos / 5.2, lejos);
     camara.position.lerp(destinoCamara, 0.08);
     camara.lookAt(0, 1.3, 0);
   } else {
+    if (camara.view && camara.view.enabled) camara.clearViewOffset(); // en la partida la imagen va centrada
+    medidaPanel = null; // al volver al inicio se mide otra vez
     if (modo === "jugando") {
       actualizar(partida, leerEntrada(), dt);
       if (partida.terminada) terminarPartida();

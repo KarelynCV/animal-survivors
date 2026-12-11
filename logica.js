@@ -1341,12 +1341,19 @@ function moverHuellitas(partida, dt) {
   }
 }
 
-// ===== Comidita: cura al tocarla (el imán no la atrae, toca ir por ella) =====
+// ===== Comidita: cura al tocarla (se acerca solita cuando uno pasa cerquita) =====
 function recogerComida(partida, dt) {
   const j = partida.jugador;
   for (const c of partida.comidas) {
     c.edad += dt;
-    if (distancia(j, c) < 0.9) {
+    // Se agarra con solo pasar por encima (el borde del animalito + el tamaño de la comida)
+    // y si está muy cerquita, se le acerca solita
+    const d = distancia(j, c);
+    if (d < 2.2 && d > 0) {
+      c.x += ((j.x - c.x) / d) * Math.min(6 * dt, d);
+      c.z += ((j.z - c.z) / d) * Math.min(6 * dt, d);
+    }
+    if (distancia(j, c) < RADIO_JUGADOR + 0.55) {
       c.comida = true;
       j.vida = Math.min(j.vidaMax, j.vida + CURA_COMIDA);
       partida.comidasComidas++;
@@ -1387,7 +1394,14 @@ function moverObjetos(partida, dt) {
   }
   for (const o of partida.objetos) {
     o.edad += dt;
-    if (j.objetos < OBJETOS_PARA_PODER && distancia(j, o) < 1.0) {
+    if (j.objetos >= OBJETOS_PARA_PODER) continue; // con 3 ya no se recogen más
+    // Igual que la comida: se agarra al tocarlo y, si uno pasa cerquita, se le acerca solito
+    const d = distancia(j, o);
+    if (d < 2.2 && d > 0) {
+      o.x += ((j.x - o.x) / d) * Math.min(6 * dt, d);
+      o.z += ((j.z - o.z) / d) * Math.min(6 * dt, d);
+    }
+    if (distancia(j, o) < RADIO_JUGADOR + 0.55) {
       o.recogido = true;
       j.objetos++;
       partida.eventos.push({ tipo: j.objetos === OBJETOS_PARA_PODER ? "poderListo" : "objeto", x: o.x, z: o.z });

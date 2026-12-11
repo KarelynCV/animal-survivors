@@ -43,7 +43,7 @@ export const TEXTO_MUNDO_BLOQUEADO = {
 // ===== Leer y guardar =====
 export function cargarProgreso() {
   const vacio = { version: 2, huellitas: 0, totalGalletas: 0, comprados: [], mejoras: {}, ganados: {}, medallas: {},
-                  pesadillas: {}, retoHecho: "" };
+                  pesadillas: {}, retoHecho: "", accesorios: [], puestos: {} };
   let guardado = null;
   try { guardado = JSON.parse(localStorage.getItem(CLAVE)); } catch { /* sin almacenamiento */ }
   const progreso = { ...vacio, ...(guardado || {}) };
@@ -113,6 +113,21 @@ export function tieneMedalla(progreso, personaje, mundo) {
 }
 export function contarMedallas(progreso) {
   return Object.keys(progreso.medallas).length;
+}
+
+// ===== Accesorios: se compran una vez y sirven para todos los animalitos =====
+export function comprarAccesorio(progreso, id, precio) {
+  if (progreso.accesorios.includes(id) || progreso.huellitas < precio) return false;
+  progreso.huellitas -= precio;
+  progreso.accesorios.push(id);
+  guardarProgreso(progreso);
+  return true;
+}
+// Le pone (o le quita, si id es null) un accesorio a un animalito en una parte (cabeza, cara, cuello, espalda)
+export function ponerAccesorio(progreso, personaje, parte, id) {
+  if (!progreso.puestos[personaje]) progreso.puestos[personaje] = {};
+  progreso.puestos[personaje][parte] = id;
+  guardarProgreso(progreso);
 }
 
 export const HUELLITAS_MEDALLA = 50; // premio por una medalla nueva

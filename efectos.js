@@ -78,6 +78,7 @@ export function crearComida(tipo) {
     capa(0.33, 0.04, matComida.tomate, 0.03, false);
     capa(0.34, 0.1, matComida.pan, 0.1, true);
   }
+  juntarQuietas(grupo, [], "comida-" + tipo); // menos piezas que dibujar
   grupo.scale.setScalar(1.4);
   const raiz = new THREE.Group();
   raiz.add(grupo);
@@ -101,6 +102,7 @@ export function crearBomba(radio) {
   bomba.add(pieza(geoBomba.bola, matBomba.bola, 0, 0, 0, 1, 1, 1, true));
   bomba.add(pieza(geo.brillo, mat.brillo, -0.12, 0.14, 0.2));
   bomba.add(pieza(geoBomba.mecha, matBomba.mecha, 0, 0.38, 0));
+  juntarQuietas(bomba, [], "bomba"); // la chispa va aparte porque parpadea
   const chispa = new THREE.Mesh(geoBomba.chispa, matBomba.chispa);
   chispa.position.y = 0.5;
   bomba.add(chispa);
@@ -143,6 +145,7 @@ export function crearProyectil(tipo) {
     grupo.add(new THREE.Mesh(geo.burbuja, mat.burbuja));
     grupo.add(pieza(geo.brillo, mat.brillo, -0.1, 0.12, 0.2));
   }
+  if (tipo !== "basura") juntarQuietas(grupo, [], "proyectil-" + tipo); // la basura cambia de color: se deja así
   return grupo;
 }
 
@@ -218,6 +221,7 @@ export function crearObjetoPoder(tipo) {
     c.rotation.z = 0.6;
     objeto.add(c);
   }
+  juntarQuietas(objeto, [], "objeto-" + tipo);
   const brillo = new THREE.Mesh(figura(THREE.CircleGeometry, 0.55, 24), matPoder.brilloPiso);
   brillo.rotation.x = -Math.PI / 2;
   brillo.position.y = 0.03;
@@ -236,6 +240,7 @@ export function crearCohete() {
     aleta.rotation.y = i * 2.1;
     grupo.add(aleta);
   }
+  juntarQuietas(grupo, [], "cohete");
   return grupo;
 }
 

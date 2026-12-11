@@ -29,84 +29,92 @@
 </head>
 <body>
 
-<!-- ===== Pantalla de selección de personaje ===== -->
+<!-- ===== Pantalla de inicio =====
+     En computador y celular acostado: el animalito a la izquierda y un panel a la derecha.
+     En celular parado: el animalito arriba y el panel abajo. -->
 <style>
-  #seleccion { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+  #seleccion { position: fixed; inset: 0; display: grid; grid-template-columns: 1fr min(430px, 46vw); pointer-events: none; }
   #seleccion > * { pointer-events: auto; }
-  .titulo { text-align: center; padding-top: clamp(12px, 3vh, 32px); }
-  .titulo h1 { margin: 0; font-size: clamp(36px, 6vw, 60px); line-height: 1; font-weight: 800; color: #fff; -webkit-text-stroke: 3px var(--tinta); paint-order: stroke fill; text-shadow: 0 5px 0 var(--tinta); }
-  .titulo p { display: inline-block; margin: 8px 0 0; padding: 0 12px; font-size: 18px; font-weight: 700; background: var(--papel); border-radius: 10px; }
-  .panel-abajo { background: var(--papel); border-top: 3px solid var(--tinta); padding: 14px max(4vw, 14px) 18px; }
-  .ficha { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .titulo { grid-column: 1; align-self: start; text-align: center; padding-top: clamp(12px, 3vh, 32px); pointer-events: none; }
+  .titulo h1 { margin: 0; font-size: clamp(32px, 5vw, 58px); line-height: 1; font-weight: 800; color: #fff; -webkit-text-stroke: 3px var(--tinta); paint-order: stroke fill; text-shadow: 0 5px 0 var(--tinta); }
+  .panel-lado { grid-column: 2; background: var(--papel); border-left: 3px solid var(--tinta); padding: 16px 18px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 10px; }
   .ficha h2 { margin: 0; font-size: 28px; line-height: 1; }
-  .ficha span { font-size: 16px; }
-  .tarjetas { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
-  .tarjetas button { font-size: 15px; padding: 6px 4px; box-shadow: 0 3px 0 var(--tinta); }
+  .ficha span { display: block; font-size: 14px; margin-top: 4px; }
+  .seccion { margin: 0 0 -4px; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: #8a7d72; }
+  .reto { margin: 0; font-size: 14px; font-weight: 600; background: #fff3d6; border: 2px solid var(--tinta); border-radius: 10px; padding: 6px 10px; }
+  .tarjetas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .tarjetas button { font-size: 14px; padding: 5px 2px; box-shadow: 0 3px 0 var(--tinta);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
   .tarjetas button.elegida { background: #ffe2a8; }
-  #btnJugar { width: 100%; font-size: 22px; }
-  #btnJugar:disabled { background: #d8cfc4; color: #6b5d52; cursor: default; transform: none; }
-  .fila-jugar { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; }
-  #btnSinFin, #btnPesadilla { white-space: nowrap; }
+  .medallas { font-size: 12px; letter-spacing: 1px; color: #cbbfb2; }
+  .medallas .si { color: #e0a100; }
+  .mundos, .modos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .modos { grid-template-columns: 1fr 1fr; }
+  .mundos button, .modos button { font-size: 14px; padding: 5px 4px; box-shadow: 0 3px 0 var(--tinta); line-height: 1.15; }
+  .mundos button small { display: block; font-size: 11px; font-weight: 600; opacity: 0.75; }
+  .mundos button.elegida { background: #bfe3ff; }
+  .tarjetas button.bloqueado, .mundos button.bloqueado { color: #8a7d72; background: #eee6dc; }
+  .tarjetas button.bloqueado .nombre::before, .mundos button.bloqueado b::before { content: "🔒 "; }
+  .tarjetas button.bloqueado.elegida, .mundos button.bloqueado.elegida { background: #e3d6c3; }
+  .mundos button.pesadilla-ganada b::after { content: " 🔥"; }
   #btnSinFin.activa { background: #c9b6ff; }
   #btnPesadilla.activa { background: #ff9d85; }
   #btnSinFin.bloqueado, #btnPesadilla.bloqueado { color: #8a7d72; background: #eee6dc; }
   #btnSinFin.bloqueado::before, #btnPesadilla.bloqueado::before { content: "🔒 "; }
-  .mundos button.pesadilla-ganada::after { content: " 🔥"; }
-  .titulo .reto { font-size: 14px; font-weight: 600; margin-top: 4px; }
-  @media (max-width: 700px) {
-    .fila-jugar { grid-template-columns: 1fr 1fr 1fr; }
-    #btnJugar { grid-column: 1 / -1; }
-  }
-  .tarjetas button { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
-  .medallas { font-size: 12px; letter-spacing: 1px; color: #cbbfb2; }
-  .medallas .si { color: #e0a100; }
+  .fila-jugar { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 4px; }
+  #btnJugar { font-size: 22px; }
+  #btnJugar:disabled { background: #d8cfc4; color: #6b5d52; cursor: default; transform: none; }
   #btnTienda { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .tarjetas button.bloqueado, .mundos button.bloqueado { color: #8a7d72; background: #eee6dc; }
-  .tarjetas button.bloqueado .nombre::before, .mundos button.bloqueado::before { content: "🔒 "; }
-  .tarjetas button.bloqueado.elegida, .mundos button.bloqueado.elegida { background: #e3d6c3; }
-  .mundos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
-  .mundos button { font-size: 16px; padding: 4px 8px; box-shadow: 0 3px 0 var(--tinta); }
-  .mundos button.elegida { background: #bfe3ff; }
-  .ayuda { margin: 8px 0 0; text-align: center; font-size: 14px; }
-  /* Celular acostado: todo más compacto para que se vea el personaje */
+  .ayuda { margin: auto 0 0; text-align: center; font-size: 12px; opacity: 0.8; }
+
+  /* Celular acostado (pantalla bajita): todo más apretadito */
   @media (max-height: 500px) {
-    .titulo { padding-top: 6px; }
-    .titulo h1 { font-size: 30px; -webkit-text-stroke-width: 2px; text-shadow: 0 3px 0 var(--tinta); }
-    .titulo p { font-size: 14px; margin-top: 2px; }
-    .panel-abajo { padding: 8px 14px 10px; }
-    .ficha { margin-bottom: 6px; }
+    .titulo { padding-top: 8px; }
+    .titulo h1 { font-size: 26px; -webkit-text-stroke-width: 2px; text-shadow: 0 3px 0 var(--tinta); }
+    .panel-lado { padding: 8px 12px; gap: 6px; }
     .ficha h2 { font-size: 20px; }
-    .ficha span { font-size: 13px; }
-    .tarjetas { gap: 6px; margin-bottom: 8px; }
-    .tarjetas button { min-height: 36px; font-size: 13px; padding: 2px; }
-    #btnJugar { min-height: 42px; font-size: 18px; }
-    .mundos { gap: 6px; margin-bottom: 8px; }
-    .mundos button { min-height: 34px; font-size: 13px; }
+    .ficha span { font-size: 12px; margin-top: 2px; }
+    .seccion, .ayuda { display: none; }
+    .reto { font-size: 12px; padding: 3px 8px; }
+    .tarjetas button { font-size: 12px; padding: 2px; min-height: 34px; }
+    .mundos button, .modos button { font-size: 12px; padding: 2px 4px; min-height: 32px; }
+    #btnJugar { font-size: 18px; min-height: 40px; }
+  }
+  /* Celular parado (pantalla angosta y alta): animalito arriba, panel abajo */
+  @media (max-aspect-ratio: 4/5) {
+    #seleccion { grid-template-columns: 1fr; grid-template-rows: 38vh 1fr; }
+    .titulo { grid-row: 1; padding-top: 10px; }
+    .titulo h1 { font-size: 30px; -webkit-text-stroke-width: 2px; text-shadow: 0 3px 0 var(--tinta); }
+    .panel-lado { grid-column: 1; grid-row: 2; border-left: none; border-top: 3px solid var(--tinta); padding: 10px 12px; gap: 8px; }
     .ayuda { display: none; }
   }
-  @media (max-width: 760px) { .tarjetas { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 </style>
 <div id="seleccion">
   <div class="titulo">
     <h1>Animal Survivors</h1>
-    <p id="tituloMundo">Mundo 1 · El Basurero</p><br>
-    <p id="retoDia" class="reto"></p>
   </div>
-  <div class="panel-abajo">
+  <div class="panel-lado" id="panelInicio">
     <div class="ficha">
       <h2 id="fichaNombre">Panda</h2>
       <span id="fichaDatos">Tanque · Vida 150 · Velocidad 4</span>
     </div>
+    <p class="seccion">Personaje</p>
     <div class="tarjetas" id="tarjetas"></div>
+    <p class="seccion">Mundo</p>
     <div class="mundos" id="mundos">
-      <button data-mundo="basurero">Mundo 1 · El Basurero</button>
-      <button data-mundo="fabrica">Mundo 2 · La Fábrica</button>
-      <button data-mundo="guarida">Mundo 3 · La Guarida</button>
+      <button data-mundo="basurero"><b>Basurero</b><small>Mundo 1</small></button>
+      <button data-mundo="fabrica"><b>Fábrica</b><small>Mundo 2</small></button>
+      <button data-mundo="guarida"><b>Guarida</b><small>Mundo 3</small></button>
     </div>
-    <div class="fila-jugar">
-      <button id="btnJugar" class="principal">¡A jugar!</button>
+    <p id="tituloMundo" class="seccion"></p>
+    <div class="modos">
       <button id="btnSinFin" aria-pressed="false">∞ Sin Fin</button>
       <button id="btnPesadilla" aria-pressed="false">🔥 Pesadilla</button>
+    </div>
+    <p id="retoDia" class="reto"></p>
+    <div class="fila-jugar">
+      <button id="btnJugar" class="principal">¡A jugar!</button>
       <button id="btnTienda"><i class="icono-huellita"></i> <b id="bancoHuellitas">0</b> · Tienda</button>
     </div>
     <p class="ayuda">Computador: WASD o flechas · E: poder especial · Esc: pausa · M: sonido · Celular: arrastra el dedo</p>
@@ -210,7 +218,7 @@
     border: 3px solid rgba(58, 47, 40, 0.5); background: rgba(255, 252, 245, 0.3); pointer-events: none; }
   #palanca { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; border-radius: 50%;
     background: rgba(255, 252, 245, 0.9); border: 3px solid var(--tinta); transform: translate(-50%, -50%); }
-  #seleccion:not(.oculto) ~ #botonesJuego { bottom: auto; top: 14px; } /* en el inicio va arriba */
+  #seleccion:not(.oculto) ~ #botonesJuego { bottom: auto; top: 14px; right: auto; left: 14px; } /* en el inicio va arriba a la izquierda */
 </style>
 <div id="botonesJuego">
   <button id="btnSonido" aria-label="Silenciar sonido">
@@ -302,7 +310,13 @@
 <!-- ===== Tienda: mejoras permanentes que se compran con galletas ===== -->
 <style>
   #tienda { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(58, 47, 40, 0.45); padding: 16px; z-index: 6; }
-  #tienda .tarjeta-fin { max-width: 520px; }
+  #tienda .tarjeta-fin { max-width: 520px; max-height: 92vh; overflow-y: auto; }
+  #tienda h3 { margin: 14px 0 2px; font-size: 20px; }
+  #tienda .nota { margin: 0 0 6px; font-size: 14px; }
+  /* En pantallas anchas la tienda va a la derecha, para ver al animalito con sus accesorios */
+  @media (min-aspect-ratio: 4/5) { #tienda { justify-items: end; align-items: stretch; background: rgba(58, 47, 40, 0.15); padding: 0; }
+    #tienda .tarjeta-fin { width: min(430px, 46vw); max-width: none; max-height: none; height: 100%; border-radius: 0; border-width: 0 0 0 3px;
+      background: #fffcf5; box-shadow: none; animation: none; } }
   #tienda .saldo { display: inline-flex; align-items: center; gap: 6px; font-size: 20px; font-weight: 800; margin: 6px 0 12px; }
   .producto { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; text-align: left;
     border-top: 2px dashed #d8cfc4; padding: 10px 0; }
@@ -320,6 +334,9 @@
     <h2 id="tituloTienda">Tienda</h2>
     <div class="saldo"><i class="icono-huellita"></i><span id="tiendaHuellitas">0</span> huellitas doradas</div>
     <div id="productos"></div>
+    <h3>Accesorios</h3>
+    <p class="nota">Se compran una vez y sirven para todos los animalitos</p>
+    <div id="accesoriosTienda"></div>
     <div class="acciones"><button id="btnCerrarTienda" class="principal">Volver</button></div>
   </div>
 </div>
