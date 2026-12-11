@@ -119,6 +119,8 @@ const DIFICULTAD = {
   fabrica:  { vida: 1.15, rapidez: 1.07 },
   guarida:  { vida: 1.3,  rapidez: 1.12 }
 };
+// Modo Pesadilla: encima de lo anterior
+const PESADILLA = { vida: 1.8, rapidez: 1.12, aparecen: 0.8, jefes: 1.5, premio: 2 };
 const PRIMER_JEFE = 120;   // segundos hasta que llega la primera Ratota
 const CADA_JEFE = 120;     // y luego cada cuánto vuelve
 
@@ -327,8 +329,9 @@ function distancia(a, b) {
 
 // ===== Crear y avanzar la partida =====
 // "tienda" son los niveles de las mejoras compradas para este animalito (vida, patas, iman, fuerza, poder)
-// "sinFin" en true: al vencer al jefe final la partida sigue, y vuelve más fuerte cada 3 minutos
-export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}, sinFin = false) {
+// "sinFin" en true: al vencer al jefe final la partida sigue, y vuelve más fuerte cada 3 minutos.
+// "pesadilla" en true: el mismo mundo pero mucho más difícil, con premios dobles.
+export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}, sinFin = false, pesadilla = false) {
   const datos = PERSONAJES[idPersonaje];
   const n = (id) => tienda[id] || 0;
   const vida = datos.vida + 10 * n("vida");
@@ -350,6 +353,11 @@ export function crearPartida(idPersonaje, mundo = "basurero", tienda = {}, sinFi
     proximoFinal: LLEGA_HIENA, // cuándo llega el jefe final (en el Sin Fin vuelve cada 3 minutos)
     finalesVencidos: 0,
     sinFin: sinFin,
+    pesadilla: pesadilla,
+    // Para los retos del día
+    poderesUsados: 0,
+    comidasComidas: 0,
+    miniJefesVencidos: 0,
     ganada: false,         // true si venció a la Hiena
     nivelesPendientes: 0,  // niveles subidos que aún no han escogido tarjeta
     opciones: null,        // las 3 tarjetas en pantalla (mientras tanto, el juego se pausa)
@@ -551,7 +559,8 @@ function aparecerRatas(partida, dt) {
   if (!partida.jefeFinalLlego && partida.tiempo >= partida.proximoFinal) {
     partida.jefeFinalLlego = true;
     const angulo = Math.random() * Math.PI * 2;
-    const mas = 1 + 0.5 * partida.finalesVencidos; // cada vez que vuelve, trae 50% más vida
+    let mas = 1 + 0.5 * partida.finalesVencidos; // cada vez que vuelve, trae 50% más vida
+    if (partida.pesadilla) mas *= PESADILLA.jefes;
     if (partida.mundo === "basurero") {
       llegaHiena(partida, angulo, VIDA_HIENA * mas);
       partida.eventos.push({ tipo: "hiena" });
@@ -573,8 +582,8 @@ function aparecerRatas(partida, dt) {
     // En la Guarida se turnan la Ratota y el Robotote
     const turno = Math.round(partida.tiempo / CADA_JEFE) % 2 === 0;
     const tipo = partida.mundo === "fabrica" || (partida.mundo === "guarida" && turno) ? "robotote" : "ratota";
-    partida.enemigos.push(crearEnemigo(partida, tipo,
-      partida.jugador.x + Math.cos(angulo) * 16, partida.jugador.z + Math.sin(angulo) * 16, vida, 2.1));
+    partida.enemigos.push(crearEnemigo(partida, tipo, partida.jugador.x + Math.cos(angulo) * 16,
+      partida.jugador.z + Math.sin(angulo) * 16, vida * (partida.pesadilla ? PESADILLA.jefes : 1), 2.1));
     partida.eventos.push({ tipo: "jefe", quien: tipo });
   }
 
@@ -585,6 +594,7 @@ function aparecerRatas(partida, dt) {
   // hasta una cada 0.35 s hacia los 3 minutos. Después de los 2 minutos salen de a dos, y de a tres después de los 4.
   const t = partida.tiempo;
   partida.proximaRata = Math.max(0.35, 2.5 - t * 0.012);
+  if (partida.pesadilla) partida.proximaRata *= PESADILLA.aparecen; // en Pesadilla salen más seguido
   // Mientras la Hiena está en el mapa salen menos, para poder concentrarse en esquivar
   if (partida.enemigos.some((e) => FINALES.includes(e.tipo))) partida.proximaRata *= 1.8;
   const cuantas = t > 420 ? 4 : t > 240 ? 3 : t > 120 ? 2 : 1; // después de los 7:00 (Sin Fin), de a cuatro
@@ -601,6 +611,10 @@ function aparecerRatas(partida, dt) {
     const dificultad = DIFICULTAD[partida.mundo];
     vida *= dificultad.vida;
     velocidad *= dificultad.rapidez;
+    if (partida.pesadilla) {
+      vida *= PESADILLA.vida;
+      velocidad *= PESADILLA.rapidez;
+    }
     const tipo = escogerTipo(t, partida.mundo);
     const datos = ENEMIGOS[tipo];
     partida.enemigos.push(crearEnemigo(partida, tipo,
@@ -750,7 +764,7 @@ function danar(partida, e, cantidad) {
         companero.furiosa = true;
         partida.eventos.push({ tipo: "furia", quien: companero.tipo });
       } else {
-        const maquina = crearEnemigo(partida, "maquina", e.x, e.z, VIDA_MAQUINA, 1.8);
+        const maquina = crearEnemigo(partida, "maquina", e.x, e.z, VIDA_MAQUINA * (partida.pesadilla ? PESADILLA.jefes : 1), 1.8);
         maquina.furiosa = false;
         maquina.recargaBomba = 3;
         maquina.recargaRobots = 6;
@@ -772,10 +786,14 @@ function danar(partida, e, cantidad) {
     if (e.tipo === "ratota" || e.tipo === "robotote") soltarObjeto(partida, e.x + 1, e.z);
     // Huellitas doradas: los jefes siempre, los demás de vez en cuando (las torretas no)
     if (FINALES.includes(e.tipo)) { // directo al bolsillo: la partida puede terminar en ese mismo momento
-      partida.huellitas += HUELLITAS_JEFE_FINAL;
-      partida.eventos.push({ tipo: "huellita", valor: HUELLITAS_JEFE_FINAL, x: e.x, z: e.z });
+      const valor = HUELLITAS_JEFE_FINAL * (partida.pesadilla ? PESADILLA.premio : 1);
+      partida.huellitas += valor;
+      partida.eventos.push({ tipo: "huellita", valor: valor, x: e.x, z: e.z });
     }
-    else if (e.jefe) soltarHuellita(partida, e.x - 1, e.z, HUELLITAS_MINI_JEFE);
+    else if (e.jefe) {
+      soltarHuellita(partida, e.x - 1, e.z, HUELLITAS_MINI_JEFE);
+      partida.miniJefesVencidos++;
+    }
     else if (e.tipo !== "torreta" && Math.random() < PROB_HUELLITA) soltarHuellita(partida, e.x, e.z, 1);
     // A veces suelta comidita (la Ratota siempre)
     if (e.jefe || Math.random() < PROB_COMIDA) {
@@ -1038,6 +1056,7 @@ function atacarHiena(partida, dt) {
 
 function moverBombas(partida, dt) {
   const j = partida.jugador;
+  const nuevasBombas = [];
   for (const b of partida.bombas) {
     if (b.vuelo > 0) {
       b.vuelo -= dt;      // todavía va por el aire
@@ -1047,6 +1066,13 @@ function moverBombas(partida, dt) {
     if (b.mecha <= 0) {
       b.exploto = true;
       partida.eventos.push({ tipo: "explosion", x: b.x, z: b.z, radio: BOMBA.radio });
+      // Pesadilla: la bomba rebota una vez y cae otra vez un poquito más allá
+      if (partida.pesadilla && !b.rebote) {
+        const angulo = Math.random() * Math.PI * 2;
+        nuevasBombas.push({ id: partida.siguienteId++, desdeX: b.x, desdeZ: b.z,
+          x: b.x + Math.cos(angulo) * 3, z: b.z + Math.sin(angulo) * 3,
+          vuelo: BOMBA.vuelo, mecha: BOMBA.mecha, rebote: true });
+      }
       // Canecudo: la bomba que cae sobre la cúpula rebota y le pega a la Hiena
       if (j.cupula > 0 && distancia(j, b) < RADIO_CUPULA + 0.5) {
         const h = partida.enemigos.find((e) => (e.tipo === "hiena" || e.tipo === "maquina") && e.vida > 0);
@@ -1067,7 +1093,7 @@ function moverBombas(partida, dt) {
       }
     }
   }
-  partida.bombas = partida.bombas.filter((b) => !b.exploto);
+  partida.bombas = partida.bombas.filter((b) => !b.exploto).concat(nuevasBombas);
   if (j.vida <= 0) {
     j.vida = 0;
     partida.terminada = true;
@@ -1096,8 +1122,10 @@ function atacarZorro(partida, dt) {
     const hacia = Math.atan2(j.x - z.x, j.z - z.z);
     for (let i = 0; i < cuantos; i++) {
       const angulo = hacia + (i - (cuantos - 1) / 2) * 0.35;
+      // Pesadilla: los láseres giran despacito y duran más
       partida.laseres.push({ id: partida.siguienteId++, x: z.x, z: z.z, angulo: angulo,
-                             aviso: LASER.aviso, dura: LASER.dura, golpeo: false });
+                             aviso: LASER.aviso, dura: partida.pesadilla ? 1.2 : LASER.dura, golpeo: false,
+                             gira: partida.pesadilla ? 0.5 : 0 });
     }
     partida.eventos.push({ tipo: "laserAviso" });
   }
@@ -1182,6 +1210,7 @@ function moverBalas(partida, dt) {
 function moverLaseres(partida, dt) {
   const j = partida.jugador;
   for (const l of partida.laseres) {
+    l.angulo += l.gira * dt;
     if (l.aviso > 0) { // todavía es una rayita de aviso
       l.aviso -= dt;
       if (l.aviso <= 0) partida.eventos.push({ tipo: "laser" });
@@ -1281,6 +1310,7 @@ function moverGalletas(partida, dt) {
 
 // ===== Huellitas doradas =====
 function soltarHuellita(partida, x, z, valor) {
+  if (partida.pesadilla) valor *= PESADILLA.premio; // en Pesadilla valen el doble
   partida.huellitasSueltas.push({ id: partida.siguienteId++, x: x, z: z, valor: valor, edad: 0 });
 }
 
@@ -1305,8 +1335,9 @@ function moverHuellitas(partida, dt) {
   const minutos = Math.floor(partida.tiempo / 60);
   if (minutos > partida.minutosPagados) {
     partida.minutosPagados = minutos;
-    partida.huellitas += HUELLITAS_POR_MINUTO;
-    partida.eventos.push({ tipo: "huellita", valor: HUELLITAS_POR_MINUTO, x: j.x, z: j.z });
+    const valor = HUELLITAS_POR_MINUTO * (partida.pesadilla ? PESADILLA.premio : 1);
+    partida.huellitas += valor;
+    partida.eventos.push({ tipo: "huellita", valor: valor, x: j.x, z: j.z });
   }
 }
 
@@ -1318,6 +1349,7 @@ function recogerComida(partida, dt) {
     if (distancia(j, c) < 0.9) {
       c.comida = true;
       j.vida = Math.min(j.vidaMax, j.vida + CURA_COMIDA);
+      partida.comidasComidas++;
       partida.eventos.push({ tipo: "comida", x: c.x, z: c.z });
     }
   }
@@ -1377,6 +1409,7 @@ function usarPoder(partida) {
   const j = partida.jugador;
   if (j.objetos < OBJETOS_PARA_PODER || j.salto > 0 || j.ola > 0) return;
   j.objetos = 0;
+  partida.poderesUsados++;
   const quien = j.personaje;
   const ataque = ataqueDe(j);
   partida.eventos.push({ tipo: "poder", personaje: quien, nombre: PODERES[quien].nombre, x: j.x, z: j.z, angulo: j.angulo });

@@ -6,7 +6,8 @@ import { crearPersonaje, crearRata, crearSapo, crearCuervo, crearHiena, crearRob
 import { crearMaquina, animarMaquina, crearZorro, animarZorro, crearSerpiente, animarSerpiente, crearEscorpion, animarEscorpion, crearTorreta, animarTorreta, crearRobotote } from "./personajes.js";
 import { PERSONAJES, PODERES, OBJETOS_PARA_PODER, RADIO_CUPULA, MUNDOS, LASER, EMBESTIDA, BOMBA_RADIO, crearPartida, actualizar, galletasParaSubir, ataqueDe, elegirMejora } from "./logica.js";
 import { TIENDA, DESBLOQUEOS, TEXTO_MUNDO_BLOQUEADO, precioMejora, cargarProgreso, personajeDisponible, mundoDisponible,
-         comprarPersonaje, comprarMejora, terminarConProgreso, MUNDOS_ORDEN, tieneMedalla, contarMedallas, nivelMejora } from "./progreso.js";
+         comprarPersonaje, comprarMejora, terminarConProgreso, MUNDOS_ORDEN, tieneMedalla, contarMedallas, nivelMejora,
+         retoDeHoy, retoHechoHoy } from "./progreso.js";
 import { iniciarSonido, sonar, empezarMusica, pararMusica, alternarSilencio, estaSilenciado } from "./sonido.js";
 import { crearGalleta, crearComida, crearBomba, crearProyectil, crearBambuOrbita, crearAura, crearObjetoPoder, crearCohete, crearCupula, crearOla, crearEstrellas, crearMarca, crearBala, crearLaser, crearAvisoEmbestida, crearHuellita, iniciarEfectos, mostrarEvento, actualizarEfectos, limpiarEfectos } from "./efectos.js";
 
@@ -309,7 +310,8 @@ function modeloDe(id) {
 let modo = "seleccion";        // "seleccion", "jugando", "pausa" o "fin"
 let elegido = "panda";
 let mundoElegido = "basurero";
-let sinFin = false; // modo Sin Fin escogido en el inicio
+let sinFin = false;    // modo Sin Fin escogido en el inicio
+let pesadilla = false; // modo Pesadilla escogido en el inicio
 const progreso = cargarProgreso(); // galletas ahorradas, tienda y desbloqueos
 let partida = null;
 let modeloJugador = null;
@@ -352,7 +354,7 @@ let pedirPoder = false; // se pidió el poder con la E o con el botón
 // Cada mundo tiene su propio récord
 function claveRecord() {
   const clave = { basurero: "animalSurvivorsRecord", fabrica: "animalSurvivorsRecordFabrica", guarida: "animalSurvivorsRecordGuarida" }[mundoElegido];
-  return sinFin ? clave + "SinFin" : clave; // el Sin Fin tiene su propio récord
+  return clave + (sinFin ? "SinFin" : "") + (pesadilla ? "Pesadilla" : ""); // cada modo tiene su propio récord
 }
 function leerRecord() {
   try { return Number(localStorage.getItem(claveRecord())) || 0; } catch { return 0; }
@@ -397,9 +399,18 @@ function pintarBloqueos() {
     const estrellas = b.querySelectorAll(".medallas i");
     MUNDOS_ORDEN.forEach((mundo, i) => estrellas[i].classList.toggle("si", tieneMedalla(progreso, b.dataset.id, mundo)));
   }
-  // El Sin Fin se abre al ganar el mundo escogido
+  // El Sin Fin y la Pesadilla se abren al ganar el mundo escogido
   const sinFinAbierto = progreso.ganados[mundoElegido] === true;
-  if (!sinFinAbierto) sinFin = false;
+  if (!sinFinAbierto) { sinFin = false; pesadilla = false; }
+  $("btnPesadilla").classList.toggle("bloqueado", !sinFinAbierto);
+  $("btnPesadilla").classList.toggle("activa", pesadilla);
+  $("btnPesadilla").setAttribute("aria-pressed", String(pesadilla));
+  $("btnPesadilla").title = sinFinAbierto ? "El mismo mundo pero mucho más difícil, con premios dobles" : "Gana este mundo para abrir la Pesadilla";
+  for (const b of $("mundos").children) b.classList.toggle("pesadilla-ganada", progreso.pesadillas[b.dataset.mundo] === true);
+  const reto = retoDeHoy();
+  $("retoDia").textContent = retoHechoHoy(progreso)
+    ? "✓ Reto del día cumplido: " + reto.texto
+    : `Reto del día: ${reto.texto} · ${reto.premio} huellitas doradas`;
   $("btnSinFin").classList.toggle("bloqueado", !sinFinAbierto);
   $("btnSinFin").classList.toggle("activa", sinFin);
   $("btnSinFin").setAttribute("aria-pressed", String(sinFin));
@@ -466,7 +477,7 @@ function empezarPartida() {
   iniciarSonido();
   empezarMusica();
   limpiarEnemigos();
-  partida = crearPartida(elegido, mundoElegido, progreso.mejoras[elegido] || {}, sinFin);
+  partida = crearPartida(elegido, mundoElegido, progreso.mejoras[elegido] || {}, sinFin, pesadilla);
   pedirPoder = false;
   // Aura alrededor de la capibara (los bambúes del panda se crean al dibujar)
   aura = null;
@@ -477,7 +488,7 @@ function empezarPartida() {
   $("fin").classList.add("oculto");
   $("hud").classList.remove("oculto");
   $("hudNombre").textContent = PERSONAJES[elegido].nombre;
-  $("hudRecord").textContent = (sinFin ? "∞ Sin Fin · " : "") + "Récord " + formatoTiempo(leerRecord());
+  $("hudRecord").textContent = (pesadilla ? "🔥 " : "") + (sinFin ? "∞ Sin Fin · " : "") + "Récord " + formatoTiempo(leerRecord());
   $("nombrePoder").textContent = PODERES[elegido].nombre;
   $("cartelJefe").classList.add("oculto");
   $("tarjetasMejora").classList.add("oculto");
@@ -510,15 +521,18 @@ function terminarPartida() {
   $("finTiempo").textContent = formatoTiempo(partida.tiempo);
   const mundo = partida.mundo;
   // Las galletas se ahorran para la tienda; ganar un mundo da 100 de premio
-  const { nuevos, medallaNueva, ganadas } = terminarConProgreso(progreso, partida.huellitas, partida.galletasRecogidas,
-    mundo, partida.ganada, Object.keys(PERSONAJES), elegido);
+  const { nuevos, medallaNueva, pesadillaNueva, retoCumplido, reto, ganadas } =
+    terminarConProgreso(progreso, partida, Object.keys(PERSONAJES), elegido);
   let textoGalletas = `+${ganadas} huellitas doradas (tienes ${progreso.huellitas})`;
-  if (medallaNueva) textoGalletas += ` · ¡Medalla nueva para ${PERSONAJES[elegido].nombre}! (+50 huellitas)`;
+  if (medallaNueva) textoGalletas += ` · ¡Medalla nueva para ${PERSONAJES[elegido].nombre}! (+50)`;
+  if (pesadillaNueva) textoGalletas += " · ¡Medalla de Pesadilla! 🔥 (+100)";
+  if (retoCumplido) textoGalletas += ` · ¡Reto del día cumplido! (+${reto.premio})`;
   for (const id of nuevos) textoGalletas += ` · ¡Desbloqueaste: ${PERSONAJES[id].nombre}!`;
   if (partida.ganada && mundo !== "guarida") textoGalletas += " · ¡Abriste el siguiente mundo!";
   $("finGalletas").textContent = textoGalletas;
   const victorias = { basurero: "¡Venciste a Hienerisa!", fabrica: "¡Venciste a Zorrevolo!", guarida: "¡Venciste a Hienerisa y Zorrevolo!" };
-  $("finTitulo").textContent = partida.sinFin ? "¡Aguantaste!" : partida.ganada ? victorias[mundo] : "¡Te alcanzaron!";
+  $("finTitulo").textContent = partida.sinFin ? "¡Aguantaste!"
+    : partida.ganada ? (partida.pesadilla ? "¡Ganaste en Pesadilla! 🔥" : victorias[mundo]) : "¡Te alcanzaron!";
   $("tarjetaFin").classList.toggle("victoria", partida.ganada);
   $("finDatos").textContent = `Enemigos vencidos: ${partida.ratasVencidas} · Nivel ${partida.jugador.nivel}`;
   const jefes = partida.finalesVencidos === 1 ? "1 jefe final vencido" : `${partida.finalesVencidos} jefes finales vencidos`;
@@ -632,6 +646,14 @@ function cerrarTienda() {
   pintarBloqueos();
 }
 $("btnTienda").addEventListener("click", mostrarTienda);
+$("btnPesadilla").addEventListener("click", () => {
+  if (progreso.ganados[mundoElegido] !== true) {
+    $("tituloMundo").textContent = "🔒 Gana este mundo para abrir la Pesadilla";
+    return;
+  }
+  pesadilla = !pesadilla;
+  pintarBloqueos();
+});
 $("btnSinFin").addEventListener("click", () => {
   if (progreso.ganados[mundoElegido] !== true) {
     $("tituloMundo").textContent = "🔒 Gana este mundo para abrir el Sin Fin";

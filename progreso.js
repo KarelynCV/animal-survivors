@@ -42,7 +42,8 @@ export const TEXTO_MUNDO_BLOQUEADO = {
 
 // ===== Leer y guardar =====
 export function cargarProgreso() {
-  const vacio = { version: 2, huellitas: 0, totalGalletas: 0, comprados: [], mejoras: {}, ganados: {}, medallas: {} };
+  const vacio = { version: 2, huellitas: 0, totalGalletas: 0, comprados: [], mejoras: {}, ganados: {}, medallas: {},
+                  pesadillas: {}, retoHecho: "" };
   let guardado = null;
   try { guardado = JSON.parse(localStorage.getItem(CLAVE)); } catch { /* sin almacenamiento */ }
   const progreso = { ...vacio, ...(guardado || {}) };
@@ -115,22 +116,59 @@ export function contarMedallas(progreso) {
 }
 
 export const HUELLITAS_MEDALLA = 50; // premio por una medalla nueva
+export const HUELLITAS_PESADILLA = 100; // premio por ganar un mundo en Pesadilla la primera vez
+
+// ===== Retos del día: cada día sale uno distinto (el mismo para todos ese día) =====
+export const RETOS = [
+  { texto: "Vence 250 enemigos en una partida",          premio: 30, cumple: (p) => p.ratasVencidas >= 250 },
+  { texto: "Aguanta 3 minutos sin usar el poder especial", premio: 30, cumple: (p) => p.tiempo >= 180 && p.poderesUsados === 0 },
+  { texto: "Llega al nivel 12",                           premio: 30, cumple: (p) => p.jugador.nivel >= 12 },
+  { texto: "Junta 10 huellitas doradas en una partida",   premio: 25, cumple: (p) => p.huellitas >= 10 },
+  { texto: "Usa el poder especial 3 veces en una partida", premio: 30, cumple: (p) => p.poderesUsados >= 3 },
+  { texto: "Come 4 comiditas en una partida",             premio: 25, cumple: (p) => p.comidasComidas >= 4 },
+  { texto: "Vence a la Ratota o al Robotote",             premio: 40, cumple: (p) => p.miniJefesVencidos >= 1 },
+  { texto: "Aguanta 4 minutos",                           premio: 40, cumple: (p) => p.tiempo >= 240 }
+];
+// La fecha de hoy en este computador, como "2026-12-10"
+export function hoy() {
+  const f = new Date();
+  return f.getFullYear() + "-" + String(f.getMonth() + 1).padStart(2, "0") + "-" + String(f.getDate()).padStart(2, "0");
+}
+export function retoDeHoy() {
+  const f = new Date();
+  const dia = Math.floor(Date.UTC(f.getFullYear(), f.getMonth(), f.getDate()) / 86400000); // días desde 1970
+  return RETOS[dia % RETOS.length];
+}
+export function retoHechoHoy(progreso) {
+  return progreso.retoHecho === hoy();
+}
 
 // Al terminar una partida: guarda las huellitas, cuenta las galletas para la misión del pato
 // y, si ganó, marca el mundo y la medalla. Devuelve los animalitos desbloqueados,
 // si ganó una medalla nueva y cuántas huellitas ganó en total.
-export function terminarConProgreso(progreso, huellitas, galletas, mundo, ganada, todos, personaje) {
+export function terminarConProgreso(progreso, partida, todos, personaje) {
+  const mundo = partida.mundo;
   const antes = todos.filter((id) => personajeDisponible(progreso, id));
-  progreso.totalGalletas += galletas;
+  progreso.totalGalletas += partida.galletasRecogidas;
   let medallaNueva = false;
-  if (ganada) {
+  let pesadillaNueva = false;
+  if (partida.ganada) {
     progreso.ganados[mundo] = true;
     medallaNueva = !tieneMedalla(progreso, personaje, mundo);
     progreso.medallas[personaje + ":" + mundo] = true;
+    if (partida.pesadilla) {
+      pesadillaNueva = progreso.pesadillas[mundo] !== true;
+      progreso.pesadillas[mundo] = true;
+    }
   }
-  const ganadas = huellitas + (medallaNueva ? HUELLITAS_MEDALLA : 0);
+  // Reto del día: se cobra una sola vez por día
+  const reto = retoDeHoy();
+  const retoCumplido = !retoHechoHoy(progreso) && reto.cumple(partida);
+  if (retoCumplido) progreso.retoHecho = hoy();
+  const ganadas = partida.huellitas + (medallaNueva ? HUELLITAS_MEDALLA : 0) +
+                  (pesadillaNueva ? HUELLITAS_PESADILLA : 0) + (retoCumplido ? reto.premio : 0);
   progreso.huellitas += ganadas;
   guardarProgreso(progreso);
   const nuevos = todos.filter((id) => personajeDisponible(progreso, id) && !antes.includes(id));
-  return { nuevos, medallaNueva, ganadas };
+  return { nuevos, medallaNueva, pesadillaNueva, retoCumplido, reto, ganadas };
 }

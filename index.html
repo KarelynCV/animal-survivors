@@ -45,11 +45,18 @@
   .tarjetas button.elegida { background: #ffe2a8; }
   #btnJugar { width: 100%; font-size: 22px; }
   #btnJugar:disabled { background: #d8cfc4; color: #6b5d52; cursor: default; transform: none; }
-  .fila-jugar { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
-  #btnSinFin { white-space: nowrap; }
+  .fila-jugar { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; }
+  #btnSinFin, #btnPesadilla { white-space: nowrap; }
   #btnSinFin.activa { background: #c9b6ff; }
-  #btnSinFin.bloqueado { color: #8a7d72; background: #eee6dc; }
-  #btnSinFin.bloqueado::before { content: "🔒 "; }
+  #btnPesadilla.activa { background: #ff9d85; }
+  #btnSinFin.bloqueado, #btnPesadilla.bloqueado { color: #8a7d72; background: #eee6dc; }
+  #btnSinFin.bloqueado::before, #btnPesadilla.bloqueado::before { content: "🔒 "; }
+  .mundos button.pesadilla-ganada::after { content: " 🔥"; }
+  .titulo .reto { font-size: 14px; font-weight: 600; margin-top: 4px; }
+  @media (max-width: 700px) {
+    .fila-jugar { grid-template-columns: 1fr 1fr 1fr; }
+    #btnJugar { grid-column: 1 / -1; }
+  }
   .tarjetas button { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
   .medallas { font-size: 12px; letter-spacing: 1px; color: #cbbfb2; }
   .medallas .si { color: #e0a100; }
@@ -82,7 +89,8 @@
 <div id="seleccion">
   <div class="titulo">
     <h1>Animal Survivors</h1>
-    <p id="tituloMundo">Mundo 1 · El Basurero</p>
+    <p id="tituloMundo">Mundo 1 · El Basurero</p><br>
+    <p id="retoDia" class="reto"></p>
   </div>
   <div class="panel-abajo">
     <div class="ficha">
@@ -98,6 +106,7 @@
     <div class="fila-jugar">
       <button id="btnJugar" class="principal">¡A jugar!</button>
       <button id="btnSinFin" aria-pressed="false">∞ Sin Fin</button>
+      <button id="btnPesadilla" aria-pressed="false">🔥 Pesadilla</button>
       <button id="btnTienda"><i class="icono-huellita"></i> <b id="bancoHuellitas">0</b> · Tienda</button>
     </div>
     <p class="ayuda">Computador: WASD o flechas · E: poder especial · Esc: pausa · M: sonido · Celular: arrastra el dedo</p>
