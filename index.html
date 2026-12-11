@@ -314,6 +314,10 @@
   #tienda h3 { margin: 14px 0 2px; font-size: 20px; }
   #tienda .nota { margin: 0 0 6px; font-size: 14px; }
   /* En pantallas anchas la tienda va a la derecha, para ver al animalito con sus accesorios */
+  /* Celular parado: la tienda tapa solo el panel de abajo, para ver al animalito arriba mientras se prueba cosas */
+  @media (max-aspect-ratio: 4/5) { #tienda { align-items: end; padding: 0; background: rgba(58, 47, 40, 0.15); }
+    #tienda .tarjeta-fin { max-width: none; height: 62vh; max-height: none; border-radius: 18px 18px 0 0; border-width: 3px 0 0;
+      background: #fffcf5; box-shadow: none; padding: 14px 16px; } }
   @media (min-aspect-ratio: 4/5) { #tienda { justify-items: end; align-items: stretch; background: rgba(58, 47, 40, 0.15); padding: 0; }
     #tienda .tarjeta-fin { width: min(430px, 46vw); max-width: none; max-height: none; height: 100%; border-radius: 0; border-width: 0 0 0 3px;
       background: #fffcf5; box-shadow: none; animation: none; } }
@@ -327,6 +331,9 @@
   .producto .puntos i.lleno { background: var(--acento); }
   .producto button { grid-row: span 2; min-width: 120px; font-size: 16px; }
   .producto button:disabled { background: #eee6dc; color: #8a7d72; cursor: default; transform: none; }
+  .producto .botones { grid-row: span 2; display: flex; gap: 6px; }
+  .producto .botones button { min-width: 0; grid-row: auto; }
+  .producto button.probar { background: #e8f4ff; font-size: 14px; padding: 6px 10px; }
   #tienda .acciones { margin-top: 10px; }
 </style>
 <div id="tienda" class="oculto">

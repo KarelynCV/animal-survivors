@@ -644,10 +644,20 @@ function mostrarTienda() {
 }
 function cerrarTienda() {
   $("tienda").classList.add("oculto");
+  // Se quitan los que se estaba probando y quedan solo los que de verdad tiene puestos
+  probando = {};
+  ponerAccesorios(modeloJugador, progreso.puestos[elegido]);
   pintarBloqueos();
 }
 
-// Lista de accesorios: comprar, poner o quitar (en el animalito escogido)
+// Accesorios que se está probando en la tienda (todavía no comprados): { cabeza: "corona", ... }
+let probando = {};
+// Lo que tiene puesto de verdad, más lo que se está probando encima
+function vistaAccesorios() {
+  return { ...(progreso.puestos[elegido] || {}), ...probando };
+}
+
+// Lista de accesorios: probar, comprar, poner o quitar (en el animalito escogido)
 function mostrarAccesorios() {
   const caja = $("accesoriosTienda");
   caja.innerHTML = "";
@@ -665,6 +675,21 @@ function mostrarAccesorios() {
     if (!loTiene) {
       boton.textContent = `Comprar · ${datos.precio}`;
       boton.disabled = progreso.huellitas < datos.precio;
+      // Botón para probárselo antes de comprarlo
+      const probar = document.createElement("button");
+      const loEstaProbando = probando[datos.parte] === id;
+      probar.className = "probar";
+      probar.textContent = loEstaProbando ? "Quitar" : "Probar";
+      probar.addEventListener("click", () => {
+        if (loEstaProbando) delete probando[datos.parte];
+        else probando[datos.parte] = id;
+        ponerAccesorios(modeloJugador, vistaAccesorios());
+        mostrarAccesorios();
+      });
+      const botones = document.createElement("div");
+      botones.className = "botones";
+      fila.replaceChild(botones, boton);
+      botones.append(probar, boton);
     } else {
       boton.textContent = puesto ? "Quitar" : "Poner";
       boton.disabled = !personajeDisponible(progreso, elegido);
@@ -677,7 +702,8 @@ function mostrarAccesorios() {
       } else {
         ponerAccesorio(progreso, elegido, datos.parte, puesto ? null : id);
       }
-      ponerAccesorios(modeloJugador, progreso.puestos[elegido]);
+      delete probando[datos.parte]; // ya no es prueba: es de verdad
+      ponerAccesorios(modeloJugador, vistaAccesorios());
       $("tiendaHuellitas").textContent = progreso.huellitas;
       mostrarTienda(); // vuelve a pintar todo con los precios y botones nuevos
     });

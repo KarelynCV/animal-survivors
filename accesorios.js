@@ -185,6 +185,17 @@ const armar = {
   }
 };
 
+// Cada accesorio se arma una sola vez; después se usan copias que comparten las mismas figuras
+// (así probarse accesorios en la tienda, una y otra vez, no gasta memoria)
+const plantillas = {};
+function copiaDe(id) {
+  if (!plantillas[id]) {
+    plantillas[id] = armar[id]();
+    juntarQuietas(plantillas[id], [], "accesorio-" + id); // menos piezas que dibujar
+  }
+  return plantillas[id].clone();
+}
+
 // Le pone a un personaje los accesorios de "puestos" ({ cabeza: "corona", cara: null, ... })
 // y le quita los que tenía antes
 export function ponerAccesorios(p, puestos) {
@@ -193,8 +204,7 @@ export function ponerAccesorios(p, puestos) {
   for (const parte in PARTES) {
     const id = puestos && puestos[parte];
     if (!id || !armar[id]) continue;
-    const accesorio = armar[id]();
-    juntarQuietas(accesorio, [], "accesorio-" + id); // menos piezas que dibujar
+    const accesorio = copiaDe(id);
     const donde = parte === "cabeza" || parte === "cara" ? p.cabeza : p.cuerpo;
     donde.add(accesorio);
     p.accesorios.push(accesorio);
