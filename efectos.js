@@ -97,6 +97,7 @@ const matBomba = {
   chispa: new THREE.MeshBasicMaterial({ color: 0xffb02e })
 };
 
+const matBordeAviso = new THREE.MeshBasicMaterial({ color: 0xff4b3a, transparent: true, opacity: 0.8, depthWrite: false });
 export function crearBomba(radio) {
   const bomba = new THREE.Group();
   bomba.add(pieza(geoBomba.bola, matBomba.bola, 0, 0, 0, 1, 1, 1, true));
@@ -111,8 +112,7 @@ export function crearBomba(radio) {
   const aviso = new THREE.Group();
   const relleno = new THREE.MeshBasicMaterial({ color: 0xff4b3a, transparent: true, opacity: 0.15, depthWrite: false });
   const disco = new THREE.Mesh(figura(THREE.CircleGeometry, radio, 40), relleno);
-  const borde = new THREE.Mesh(figura(THREE.RingGeometry, radio - 0.12, radio, 40),
-    new THREE.MeshBasicMaterial({ color: 0xff4b3a, transparent: true, opacity: 0.8, depthWrite: false }));
+  const borde = new THREE.Mesh(figura(THREE.RingGeometry, radio - 0.12, radio, 40), matBordeAviso);
   for (const m of [disco, borde]) {
     m.rotation.x = -Math.PI / 2;
     aviso.add(m);

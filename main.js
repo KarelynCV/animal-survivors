@@ -569,9 +569,9 @@ function limpiarEnemigos() {
   modelosEnemigos.clear();
   for (const m of modelosGalletas.values()) { escena.remove(m); reservaGalletas.push(m); }
   modelosGalletas.clear();
+  for (const m of modelosBombas.values()) { escena.remove(m); reservas.get(modelosBombas).push(m); }
   for (const m of modelosComidas.values()) escena.remove(m);
   modelosComidas.clear();
-  for (const m of modelosBombas.values()) escena.remove(m);
   modelosBombas.clear();
   for (const m of modelosProyectiles.values()) escena.remove(m);
   modelosProyectiles.clear();
@@ -956,7 +956,7 @@ function dibujarPartida(dt, tiempo) {
   }
 
   // Galletas: flotan y giran; las regadas parpadean antes de desaparecer
-  sincronizar(partida.galletas, modelosGalletas, () => reservaGalletas.pop() || crearGalleta(), (g, m) => {
+  sincronizar(partida.galletas, modelosGalletas, () => crearGalleta(), (g, m) => {
     m.position.set(g.x, 0.35 + Math.sin(tiempo * 4 + g.id) * 0.08, g.z);
     m.rotation.y = tiempo * 2 + g.id;
     m.visible = !(g.regada && g.edad > 4) || Math.floor(tiempo * 10) % 2 === 0;
@@ -1176,14 +1176,21 @@ function sinSombra(objeto) {
 }
 
 // Crea, mueve y borra los modelos 3D para que coincidan con una lista de la lógica
+// Algunos modelos que se repiten mucho (galletas y bombas) se guardan al desaparecer
+// para volverlos a usar, en vez de armar uno nuevo cada vez
+const reservas = new Map([[modelosGalletas, reservaGalletas], [modelosBombas, []]]);
 function sincronizar(lista, modelos, crear, mover) {
   const vivos = new Set();
+  const reserva = reservas.get(modelos);
   for (const cosa of lista) {
     vivos.add(cosa.id);
     let m = modelos.get(cosa.id);
     if (!m) {
-      m = crear(cosa);
-      sinSombra(m); // galletas, comida, balas, etc.: sin sombra para que no pese
+      m = reserva && reserva.length > 0 ? reserva.pop() : null;
+      if (!m) {
+        m = crear(cosa);
+        sinSombra(m); // galletas, comida, balas, etc.: sin sombra para que no pese
+      }
       modelos.set(cosa.id, m);
       escena.add(m);
     }
@@ -1193,7 +1200,7 @@ function sincronizar(lista, modelos, crear, mover) {
     if (!vivos.has(id)) {
       escena.remove(m);
       modelos.delete(id);
-      if (modelos === modelosGalletas) reservaGalletas.push(m); // las galletas se reutilizan
+      if (reserva) reserva.push(m);
     }
   }
 }
