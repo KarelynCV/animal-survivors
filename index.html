@@ -235,6 +235,7 @@
   </div>
 </div>
 <div id="aviso"></div>
+<p id="esperandoTarjetas" class="esperando" role="status"></p>
 <div id="etiquetas"></div>
 
 <!-- ===== Botones de sonido y pausa, y joystick para celular ===== -->
@@ -250,6 +251,38 @@
   #palanca { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; border-radius: 50%;
     background: rgba(255, 252, 245, 0.9); border: 3px solid var(--tinta); transform: translate(-50%, -50%); }
   #seleccion:not(.oculto) ~ #botonesJuego { bottom: auto; top: 14px; right: auto; left: 14px; } /* en el inicio va arriba a la izquierda */
+  .bolitas-boton, .nombre-boton { display: none; }
+
+  /* ===== Celular: la información de la partida más pequeña y transparente ===== */
+  @media (max-width: 700px), (max-height: 500px) {
+    #hud { padding: 8px 56px 8px 8px; gap: 8px; }
+    #hud .cartel { background: rgba(255, 252, 245, 0.8); border-width: 2px; border-radius: 10px; box-shadow: 0 2px 0 var(--tinta); padding: 4px 8px; }
+    #cartelVida { width: min(200px, 54vw); }
+    #hudNombre, #cartelPoder, #cartelTiempo #hudRecord { display: none; }  /* el nombre se ve en el animalito; el poder va en su botón */
+    #hud .barra { height: 12px; border-width: 2px; margin-top: 0; border-radius: 6px; }
+    #hud .barra-nivel { height: 8px; }
+    #textoVida { font-size: 11px; display: block; line-height: 1.3; }
+    .fila-nivel { margin-top: 0; }
+    .fila-nivel b, #cartelVida .fila-nivel b { font-size: 12px; }
+    .contador { gap: 3px; }
+    .contador i { transform: scale(0.75); }
+    #tiempo { font-size: 19px; }
+    #cartelTiempo small { font-size: 11px; }
+    /* Durante la partida: el sonido pasa al menú de pausa, la pausa arriba a la derecha y el poder grande abajo */
+    #seleccion.oculto ~ #botonesJuego #btnSonido { display: none; }
+    #btnPausa { position: fixed; top: 8px; right: 8px; width: 40px !important; height: 40px !important; border-width: 2px; box-shadow: 0 2px 0 var(--tinta); }
+    #btnPausa svg { width: 18px; height: 18px; }
+    #botonesJuego { right: 16px; bottom: 18px; }
+    #btnPoder { width: 76px !important; height: 76px !important; border-radius: 50%; font-size: 34px; position: relative; opacity: 0.75; }
+    .nombre-boton { display: block; position: absolute; bottom: calc(100% + 6px); right: 0; white-space: nowrap; font-size: 13px; font-weight: 800;
+      background: rgba(255, 252, 245, 0.85); border: 2px solid var(--tinta); border-radius: 8px; padding: 0 6px; line-height: 1.5; }
+    .bolitas-boton { display: flex; gap: 3px; position: absolute; bottom: 9px; left: 50%; transform: translateX(-50%); }
+    .bolitas-boton i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--tinta); background: #e8dccb; }
+    .bolitas-boton i.llena { background: #ffc93c; }
+    #btnPoder.listo .bolitas-boton i { background: #fff; }  /* en el botón amarillo, blancas para que se vean */
+    #pausa .ayuda-teclas { display: none; }
+    #btnPoder { padding-bottom: 12px !important; }
+  }
 </style>
 <div id="botonesJuego">
   <button id="btnSonido" aria-label="Silenciar sonido">
@@ -259,7 +292,7 @@
       <path class="tachado" d="M16 9l6 6M22 9l-6 6"/>
     </svg>
   </button>
-  <button id="btnPoder" class="oculto" aria-label="Usar poder especial">★</button>
+  <button id="btnPoder" class="oculto" aria-label="Usar poder especial">★<span class="bolitas-boton"><i></i><i></i><i></i></span><span id="nombreBoton" class="nombre-boton">Poder</span></button>
   <button id="btnPausa" class="oculto" aria-label="Pausa">
     <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
   </button>
@@ -280,6 +313,11 @@
 
 <!-- ===== Tarjetas de mejora al subir de nivel ===== -->
 <style>
+  #tiempoTarjetas { margin: -10px 0 0; text-align: center; font-weight: 800; color: #fff; text-shadow: 0 2px 0 var(--tinta); }
+  /* Cooperativo: ya escogí y espero a los demás */
+  .esperando { display: none; position: fixed; left: 50%; top: 30%; transform: translate(-50%, -50%); margin: 0; z-index: 4;
+    background: var(--papel); border: 3px solid var(--tinta); border-radius: 14px; padding: 8px 16px; font-weight: 800; font-size: 18px;
+    max-width: 90vw; text-align: center; pointer-events: none; }
   #tarjetasMejora { position: fixed; inset: 0; display: grid; place-items: center; align-content: center; gap: 18px; background: rgba(58, 47, 40, 0.5); padding: 16px; }
   #tituloMejora { margin: 0; text-align: center; font-size: clamp(28px, 4.5vw, 44px); line-height: 1.05; font-weight: 800; color: #fff; -webkit-text-stroke: 3px var(--tinta); paint-order: stroke fill; text-shadow: 0 5px 0 var(--tinta); }
   #opciones { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 16px; }
@@ -297,6 +335,7 @@
 </style>
 <div id="tarjetasMejora" class="oculto">
   <h2 id="tituloMejora">¡Nivel 2! Escoge una mejora</h2>
+  <p id="tiempoTarjetas" class="oculto"></p>
   <div id="opciones"></div>
 </div>
 
@@ -304,9 +343,10 @@
 <div id="pausa" class="oculto" style="position: fixed; inset: 0; display: grid; place-items: center; background: rgba(58, 47, 40, 0.45); padding: 16px;">
   <div class="tarjeta-fin">
     <h2>Pausa</h2>
-    <p>Presiona Esc o P para seguir</p>
+    <p class="ayuda-teclas">Presiona Esc o P para seguir</p>
     <div class="acciones">
       <button id="btnSeguir" class="principal">Seguir jugando</button>
+      <button id="btnSonidoPausa">Sonido: sí</button>
       <button id="btnSalir">Salir al inicio</button>
     </div>
   </div>

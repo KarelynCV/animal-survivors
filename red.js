@@ -88,10 +88,10 @@ const TIPOS_ENEMIGO = ["rata", "sapo", "cuervo", "robot", "hiena", "ratota", "se
 const UN_DECIMAL = ["enemigos", "galletas", "comidas", "objetos", "huellitasSueltas"];
 const CAMPOS_JUGADOR = ["num", "personaje", "x", "z", "angulo", "caminando", "vida", "vidaMax", "velocidad", "golpeado",
   "nivel", "experiencia", "galletas", "objetos", "caido", "revivir", "protegido", "salto", "rapido", "ola", "olaX", "olaZ",
-  "cupula", "zen", "fuerte", "punteria", "quemandose", "mejoras", "opciones"];
+  "cupula", "zen", "fuerte", "punteria", "quemandose", "mejoras", "opciones", "tiempoEscoger"];
 // Datos de la partida que también necesitan los amigos (para el HUD y para el final)
 const CAMPOS_PARTIDA = ["tiempo", "ratasVencidas", "huellitas", "finalesVencidos", "ganada", "terminada", "caos",
-  "galletasRecogidas", "poderesUsados", "comidasComidas", "miniJefesVencidos"];
+  "galletasRecogidas", "poderesUsados", "comidasComidas", "miniJefesVencidos", "pausaTarjetas"];
 
 // Números con 2 decimales (más no se nota y el mensaje queda mucho más corto); sí/no como 1/0
 function redondear(valor, cuanto = 100) {

@@ -513,6 +513,9 @@ function empezarPartida() {
 // Lo que se hace al empezar cualquier partida (sola o en línea), ya con "partida" creada
 function prepararPantallaPartida() {
   pedirPoder = false;
+  bolitasPintadas = -1;
+  tarjetasMostradas = "";
+  $("tarjetasMejora").classList.add("oculto");
   modeloJugador.raiz.position.set(partida.jugador.x, 0, partida.jugador.z);
   modo = "jugando";
   $("seleccion").classList.add("oculto");
@@ -523,6 +526,7 @@ function prepararPantallaPartida() {
     (enLinea ? (modoSala === "coop" ? "Cooperativo" : "Competitivo") : "Récord " + formatoTiempo(leerRecord()));
   $("marcador").classList.toggle("oculto", !(enLinea && modoSala === "competitivo"));
   $("nombrePoder").textContent = PODERES[elegido].nombre;
+  $("nombreBoton").textContent = PODERES[elegido].nombre;
   $("cartelJefe").classList.add("oculto");
   $("tarjetasMejora").classList.add("oculto");
   $("pausa").classList.add("oculto");
@@ -550,6 +554,7 @@ function terminarPartida() {
   const nuevoRecord = !enLinea && partida.tiempo > record; // jugando con amigos no cuenta para el récord
   if (nuevoRecord) guardarRecord(partida.tiempo);
   if (enLinea && modoSala === "competitivo") mandarPuntos();
+  ponerEstilo("esperandoTarjetas", "display", "none");
   $("btnOtraVez").textContent = enLinea ? "Volver a la sala" : "Jugar otra vez";
   $("btnCambiar").classList.toggle("oculto", enLinea);
   $("finMarcador").classList.toggle("oculto", !(enLinea && modoSala === "competitivo"));
@@ -900,9 +905,12 @@ function jugarEnLinea(dt) {
   if (esAmigoCoop()) {
     // Me muevo yo mismo (así no se siente retraso) y le mando mi posición al anfitrión 15 veces por segundo
     const entrada = leerEntrada();
-    moverSolo(partida, partida.jugador, entrada, dt);
+    if (!partida.pausaTarjetas) {
+      // (mientras alguien escoge tarjeta todo está quieto)
+      moverSolo(partida, partida.jugador, entrada, dt);
+      avanzarLocal(partida, dt);
+    }
     if (entrada.poder) enviar({ t: "poder" });
-    avanzarLocal(partida, dt);
     if (relojRed >= 1 / 15) {
       relojRed = 0;
       const j = partida.jugador;
@@ -1113,28 +1121,52 @@ function mostrarTarjetas() {
     caja.appendChild(b);
   });
   $("tituloMejora").textContent = "¡Nivel " + partida.jugador.nivel + "! Escoge una mejora";
+  $("tiempoTarjetas").classList.toggle("oculto", partida.jugadores.length === 1);
   $("tarjetasMejora").classList.remove("oculto");
   caja.firstChild.focus();
 }
 
 function escoger(id) {
   sonar("tarjeta");
-  $("tarjetasMejora").classList.add("oculto");
   if (esAmigoCoop()) {
     // La mejora la aplica el anfitrión; mientras tanto no se vuelven a mostrar estas mismas tarjetas
     tarjetasRespondidas = JSON.stringify(partida.jugador.opciones);
     enviar({ t: "mejora", id: id });
-    return;
+  } else {
+    elegirMejora(partida, id);
   }
-  elegirMejora(partida, id);
-  if (partida.jugador.opciones) mostrarTarjetas(); // subió varios niveles de una
+  revisarTarjetas(); // si subió varios niveles de una, salen las siguientes
 }
-let tarjetasRespondidas = "";
-// ¿Hay tarjetas nuevas para mostrar?
-function hayTarjetasNuevas() {
-  const opciones = partida.jugador.opciones;
-  return !!opciones && $("tarjetasMejora").classList.contains("oculto") &&
-         !(esAmigoCoop() && JSON.stringify(opciones) === tarjetasRespondidas);
+let tarjetasRespondidas = ""; // amigo en cooperativo: las que ya escogió (esperando que el anfitrión responda)
+let tarjetasMostradas = "";   // las que están en pantalla, para no volverlas a armar en cada cuadro
+
+// En cada cuadro: muestra las tarjetas nuevas, quita las que ya no están (por ejemplo si se acabó
+// el tiempo y se escogió una al azar) y dice a quién se está esperando
+let opcionesRevisadas = null, claveRevisada = "";
+function revisarTarjetas() {
+  const j = partida.jugador;
+  // Las tarjetas se convierten a texto solo cuando llegan unas nuevas (no en cada cuadro)
+  if (j.opciones !== opcionesRevisadas) {
+    opcionesRevisadas = j.opciones;
+    claveRevisada = j.opciones ? JSON.stringify(j.opciones) : "";
+  }
+  let clave = claveRevisada;
+  if (esAmigoCoop() && clave === tarjetasRespondidas) clave = "";
+  if (clave !== tarjetasMostradas) {
+    tarjetasMostradas = clave;
+    if (clave) mostrarTarjetas();
+    else $("tarjetasMejora").classList.add("oculto");
+  }
+  const cooperativo = partida.jugadores.length > 1;
+  if (clave && cooperativo) ponerTexto("tiempoTarjetas", "Te quedan " + Math.max(0, Math.ceil(j.tiempoEscoger)) + " s");
+  // Cooperativo: ya escogí pero otros siguen escogiendo (solo se busca a quién mientras hay pausa)
+  let esperando = "";
+  if (cooperativo && !clave && partida.pausaTarjetas) {
+    const faltan = partida.jugadores.filter((o) => o.opciones && !o.desconectado && o !== j).map((o) => nombreDe(o.num));
+    if (faltan.length > 0) esperando = "Esperando a " + faltan.join(", ") + "…";
+  }
+  ponerTexto("esperandoTarjetas", esperando);
+  ponerEstilo("esperandoTarjetas", "display", esperando ? "block" : "none");
 }
 
 function alternarPausa() {
@@ -1158,19 +1190,26 @@ function alternarPausa() {
   }
 }
 $("btnPausa").addEventListener("click", alternarPausa);
-$("btnPoder").addEventListener("click", () => { pedirPoder = true; });
+// Se activa apenas el dedo toca el botón (con "click" el celular a veces ignora el segundo dedo
+// cuando el otro está en el joystick)
+$("btnPoder").addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  pedirPoder = true;
+});
 
 // ===== Botón de sonido =====
 function pintarBotonSonido() {
   const apagado = estaSilenciado();
   $("btnSonido").classList.toggle("apagado", apagado);
   $("btnSonido").setAttribute("aria-label", apagado ? "Activar sonido" : "Silenciar sonido");
+  $("btnSonidoPausa").textContent = apagado ? "Sonido: no" : "Sonido: sí";
 }
 $("btnSonido").addEventListener("click", () => {
   iniciarSonido();
   alternarSilencio();
   pintarBotonSonido();
 });
+$("btnSonidoPausa").addEventListener("click", () => $("btnSonido").click());
 pintarBotonSonido();
 
 // ===== Joystick para celular: aparece donde pones el dedo =====
@@ -1294,7 +1333,8 @@ function dibujarJugadores(dt, tiempo) {
     const golpe = j.golpeado > 0 && Math.floor(tiempo * 16) % 2 === 1;
     const lava = j.quemandose && Math.floor(tiempo * 10) % 2 === 0;
     const caido = j.caido && Math.floor(tiempo * 4) % 4 === 0;
-    raiz.visible = !golpe && !lava && !caido;
+    const protegido = j.protegido > 0 && !j.caido && Math.floor(tiempo * 8) % 3 === 0; // recién revivido o volviendo de las tarjetas
+    raiz.visible = !golpe && !lava && !caido && !protegido;
 
     // Cúpula del mapache (parpadea cuando se va a acabar) y ola del pato
     if (j.cupula > 0 && !ex.cupula) { ex.cupula = crearCupula(RADIO_CUPULA); escena.add(ex.cupula); }
@@ -1560,7 +1600,8 @@ function dibujarPartida(dt, tiempo) {
 
   // Efectos de lo que acaba de pasar
   for (const ev of partida.eventos) {
-    mostrarEvento(ev);
+    // Las ondas del aura y del ladrido siguen a quien las hizo (si no, se quedan atrás cuando va rápido)
+    mostrarEvento(ev, ev.tipo === "ataque" && ev.n !== undefined ? () => partida && partida.jugadores[ev.n] : null);
     // Los eventos de un amigo (sus galletas, su nivel, sus disparos...) se ven pero no suenan
     const mio = ev.n === undefined || ev.n === j.num;
     if (ev.tipo === "poder" && !mio) { avisar(nombreDe(ev.n) + ": ¡" + ev.nombre + "!"); continue; }
@@ -1599,19 +1640,28 @@ function dibujarPartida(dt, tiempo) {
   ponerTexto("textoVida", esperaRevivir ? "Caíste · un amigo te puede revivir" : Math.ceil(j.vida) + " / " + j.vidaMax);
   ponerTexto("tiempo", formatoTiempo(partida.tiempo));
   ponerTexto("hudNivel", "Nivel " + j.nivel);
-  ponerEstilo("barraNivel", "width", Math.round((j.experiencia / galletasParaSubir(j.nivel)) * 100) + "%");
+  ponerEstilo("barraNivel", "width", Math.round((j.experiencia / galletasParaSubir(j.nivel, partida.jugadores.length)) * 100) + "%");
   ponerTexto("hudGalletas", String(j.galletas));
   ponerTexto("hudHuellitas", String(partida.huellitas));
-  ponerTexto("hudRatas", "Enemigos vencidos: " + partida.ratasVencidas);
+  ponerTexto("hudRatas", (pantallaChica.matches ? "Vencidos: " : "Enemigos vencidos: ") + partida.ratasVencidas);
   // Objetos juntados para el poder: 3 bolitas que se llenan
   const listo = j.objetos >= OBJETOS_PARA_PODER;
-  [...$("bolitasPoder").children].forEach((b, i) => b.classList.toggle("llena", i < j.objetos));
+  // Las bolitas del poder (en el cartel y en el botón del celular) solo se pintan cuando cambian
+  if (j.objetos !== bolitasPintadas) {
+    bolitasPintadas = j.objetos;
+    for (const caja of [$("bolitasPoder"), $("btnPoder").querySelector(".bolitas-boton")]) {
+      [...caja.children].forEach((b, i) => b.classList.toggle("llena", i < j.objetos));
+    }
+  }
   $("cartelPoder").classList.toggle("listo", listo);
   $("btnPoder").classList.toggle("listo", listo);
 }
 
 // Cambian un texto o un estilo de la pantalla solo si es distinto al que ya tiene
 const yaPuesto = {};
+let bolitasPintadas = -1;
+// Celular (o ventana pequeña): textos más cortos. Es la misma medida que usa el estilo de la página.
+const pantallaChica = matchMedia("(max-width: 700px), (max-height: 500px)");
 function ponerTexto(id, texto) {
   if (yaPuesto[id] === texto) return;
   yaPuesto[id] = texto;
@@ -1742,11 +1792,13 @@ function bucle() {
       if (enLinea) jugarEnLinea(dt);
       else actualizar(partida, leerEntrada(), dt);
       if (partida.terminada) terminarPartida();
-      else if (hayTarjetasNuevas()) mostrarTarjetas();
+      else revisarTarjetas();
     }
     dibujarPartida(dt, tiempo);
     const j = partida.jugador;
-    destinoCamara.set(j.x, 11, j.z + 12);
+    // En pantallas verticales (celular parado) se ve muy poquito a los lados: la cámara se aleja
+    const alejar = camara.aspect < 1 ? Math.min(1.5, 1 / Math.sqrt(camara.aspect)) : 1;
+    destinoCamara.set(j.x, 11 * alejar, j.z + 12 * alejar);
     camara.position.lerp(destinoCamara, 0.1);
     if (partida.caos && partida.caos.tipo === "locura") {
       camara.position.x += (Math.random() - 0.5) * 0.35; // temblor

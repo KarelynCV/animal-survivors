@@ -76,9 +76,13 @@ const PROB_COMIDA = 0.04;    // probabilidad de que una rata suelte comida (4%)
 // Galletas que se necesitan para pasar del nivel n al siguiente
 export const BOMBA_RADIO = 2.2; // para dibujar el círculo de aviso del mismo tamaño
 
-export function galletasParaSubir(nivel) {
-  return 3 + (nivel - 1) * 3; // 3, 6, 9, 12... para que las primeras tarjetas salgan pronto
+// En cooperativo la barra es del equipo: con más jugadores se recogen más rápido, así que se piden más
+export function galletasParaSubir(nivel, jugadores = 1) {
+  const base = 3 + (nivel - 1) * 3; // 3, 6, 9, 12... para que las primeras tarjetas salgan pronto
+  return Math.round(base * (1 + 0.5 * (jugadores - 1)));
 }
+const TIEMPO_ESCOGER = 30;       // cooperativo: segundos para escoger tarjeta (después se escoge una al azar)
+const PROTECCION_TARJETAS = 3;   // segundos sin recibir daño al volver de escoger tarjetas
 
 // ===== Mejoras (las tarjetas que salen al subir de nivel) =====
 // "max" es cuántas veces se puede escoger la misma
@@ -408,6 +412,7 @@ function nuevoJugador(idPersonaje, tienda, num) {
     nivel: 1,
     nivelesPendientes: 0,  // niveles subidos que aún no han escogido tarjeta
     opciones: null,        // las 3 tarjetas en pantalla
+    tiempoEscoger: 0,      // cooperativo: segundos que le quedan para escoger
     recargaAtaque: 0.5,  // segundos para el siguiente ataque
     orbitas: [],         // posiciones de lo que gira alrededor (panda)
     velocidadBase: velocidad,
@@ -464,8 +469,8 @@ function alAzar() {
 // Avanza la partida "dt" segundos. "entrada" dice hacia dónde quiere ir el jugador.
 export function actualizar(partida, entrada, dt) {
   partida.eventos = [];
-  const solo = partida.jugadores.length === 1;
-  if (partida.terminada || (solo && partida.jugador.opciones)) return; // solo: pausado mientras escoge tarjeta
+  if (partida.terminada) return;
+  if (pausaPorTarjetas(partida, dt)) return;
   partida.tiempo += dt;
   if (entrada) {
     partida.jugador.entrada = entrada;
@@ -501,6 +506,29 @@ export function actualizar(partida, entrada, dt) {
   for (const j of partida.jugadores) {
     if (j.nivelesPendientes > 0 && !j.opciones && !partida.terminada) sacarOpciones(j);
   }
+}
+
+// Mientras alguien escoge tarjeta, la partida se pausa (en cooperativo, para todos).
+// En cooperativo hay 30 segundos para escoger; si se acaban, se escoge una al azar.
+// Al volver, todos quedan protegidos 3 segundos para que no los muerdan de una.
+function pausaPorTarjetas(partida, dt) {
+  // (sin armar listas nuevas: esto se revisa en cada paso)
+  if (partida.jugadores.some((j) => j.opciones && !j.desconectado)) {
+    partida.pausaTarjetas = true;
+    if (partida.jugadores.length > 1) {
+      for (const j of partida.jugadores) {
+        if (!j.opciones || j.desconectado) continue;
+        j.tiempoEscoger -= dt;
+        if (j.tiempoEscoger <= 0) elegirMejora(partida, j.opciones[Math.floor(Math.random() * j.opciones.length)].id, j);
+      }
+    }
+    return true;
+  }
+  if (partida.pausaTarjetas) {
+    partida.pausaTarjetas = false;
+    for (const j of partida.jugadores) if (!j.caido) j.protegido = PROTECCION_TARJETAS;
+  }
+  return false;
 }
 
 // Cooperativo: el que se queda sin vida cae y un amigo lo revive parándose a su lado 3 segundos.
@@ -543,6 +571,7 @@ export function sacarJugador(partida, num) {
   if (!j) return;
   j.desconectado = true;
   j.caido = true;
+  j.opciones = null; // si estaba escogiendo tarjeta, no se queda esperándolo
   j.vida = 0;
 }
 
@@ -813,8 +842,12 @@ function hacerCaos(partida, dt) {
   }
 }
 
+const RADIO_ZEN = 6; // Paz zen: hasta dónde frena enemigos y cura amigos
+const SIN_CALMOS = [];
 function moverEnemigos(partida, dt) {
   const lista = partida.enemigos;
+  // Capibaras en Paz zen: la lista solo se arma cuando hay alguna (casi nunca)
+  const calmos = vivosAhora.some((j) => j.zen > 0) ? vivosAhora.filter((j) => j.zen > 0) : SIN_CALMOS;
 
   // Cada enemigo va hacia el jugador más cercano (más despacio si está frenado)
   for (const e of lista) {
@@ -834,7 +867,8 @@ function moverEnemigos(partida, dt) {
       if (e.estampida.tiempo <= 0) e.vida = 0; // se fueron corriendo (sin soltar nada)
     }
     if (partida.caos && partida.caos.tipo === "locura") rapidez *= 1.5; // ¡todos enloquecieron!
-    if (j.zen > 0 && lejos < 6) rapidez *= 0.4;    // la calma de la capibara las frena
+    // La calma de la capibara frena a las que estén cerca de ella, persigan a quien persigan
+    if (calmos.length > 0 && calmos.some((c) => distancia(c, e) < RADIO_ZEN)) rapidez *= 0.4;
     if (e.aturdida > 0) rapidez = 0;               // aturdida por el cascabel: no se mueve
     if (e.huye > 0) { haciaX = -haciaX; haciaZ = -haciaZ; } // asustada por el guauzazo
 
@@ -1087,9 +1121,11 @@ function atacar(partida, j, dt) {
     return;
   }
 
-  // El aura de la capibara además la cura poquito a poco
+  // El aura de la capibara cura poquito a poco a ella y a los amigos que estén dentro del círculo
   if (ataque.forma === "aura") {
-    j.vida = Math.min(j.vidaMax, j.vida + ataque.cura * dt);
+    for (const o of vivosAhora) {
+      if (o === j || distancia(o, j) < ataque.alcance) o.vida = Math.min(o.vidaMax, o.vida + ataque.cura * dt);
+    }
   }
 
   j.recargaAtaque -= dt;
@@ -1136,7 +1172,7 @@ function atacar(partida, j, dt) {
 
   // Ataques alrededor o hacia el frente
   j.recargaAtaque = ataque.cada;
-  partida.eventos.push({ tipo: "ataque", forma: ataque.forma, x: j.x, z: j.z, angulo: direccion,
+  partida.eventos.push({ tipo: "ataque", forma: ataque.forma, x: j.x, z: j.z, angulo: direccion, n: j.num,
                          alcance: ataque.alcance, apertura: ataque.apertura });
   for (const e of partida.enemigos) {
     if (ataque.forma === "aura" || ataque.forma === "onda") {
@@ -1489,16 +1525,27 @@ function moverGalletas(partida, dt) {
       j.galletas++;
       partida.galletasRecogidas++;
       partida.eventos.push({ tipo: "galleta", n: j.num });
-      j.experiencia++;
-      if (j.experiencia >= galletasParaSubir(j.nivel)) {
-        j.experiencia -= galletasParaSubir(j.nivel);
-        j.nivel++;
-        j.nivelesPendientes++;
-        partida.eventos.push({ tipo: "nivel", nivel: j.nivel, n: j.num });
-      }
+      ganarExperiencia(partida, j);
     }
   }
-  // Las regadas duran 6 s; las que quedaron muy lejos (fuera de la pantalla) se borran para que no pese
+  // Cada galleta da experiencia. En cooperativo la barra es del equipo: la galleta que recoja
+// cualquiera cuenta para todos, y suben de nivel juntos (cada uno escoge sus propias tarjetas).
+function ganarExperiencia(partida, quien) {
+  const equipo = partida.jugadores.length > 1 ? partida.jugadores : [quien];
+  for (const j of equipo) {
+    j.experiencia++;
+    const necesita = galletasParaSubir(j.nivel, partida.jugadores.length);
+    if (j.experiencia >= necesita) {
+      j.experiencia -= necesita;
+      j.nivel++;
+      if (j.desconectado) continue;
+      j.nivelesPendientes++;
+      partida.eventos.push({ tipo: "nivel", nivel: j.nivel, n: j.num });
+    }
+  }
+}
+
+// Las regadas duran 6 s; las que quedaron muy lejos (fuera de la pantalla) se borran para que no pese
   partida.galletas = partida.galletas.filter((g) => !g.recogida && !(g.regada && g.edad > 6) && g.lejos < 40);
 }
 
@@ -1702,8 +1749,12 @@ function poderesDe(partida, j, dt) {
       for (const e of partida.enemigos) if (e.aturdida > 0) e.aturdida = 3 * j.poderBase;
     }
   }
-  // Paz zen: cura poquito a poco a todos
-  if (j.zen > 0) j.vida = Math.min(j.vidaMax, j.vida + 3 * dt);
+  // Paz zen: cura poquito a poco a la capibara y a los amigos que estén cerca
+  if (j.zen > 0 && !j.caido) {
+    for (const o of partida.jugadores) {
+      if (!o.caido && (o === j || distancia(o, j) < RADIO_ZEN)) o.vida = Math.min(o.vidaMax, o.vida + 3 * dt);
+    }
+  }
   // Canecudo: nadie entra a la cúpula
   if (j.cupula > 0) {
     for (const e of partida.enemigos) {
@@ -1780,6 +1831,7 @@ function sacarOpciones(j) {
     [lista[i], lista[k]] = [lista[k], lista[i]];
   }
   j.opciones = lista.slice(0, 3).map((id) => describirMejora(j, id));
+  j.tiempoEscoger = TIEMPO_ESCOGER;
 }
 
 // El jugador escogió una tarjeta: se aplica y el juego sigue

@@ -466,7 +466,8 @@ function anilloQueCrece(x, z, color, radio, duracion) {
 }
 
 // Recibe un evento de la lógica y dibuja su efecto
-export function mostrarEvento(ev) {
+// "seguir" (opcional) dice dónde está ahora quien hizo el efecto, para que el efecto vaya con él
+export function mostrarEvento(ev, seguir = null) {
   if (ev.tipo === "vencida") {
     chispas(ev.x, 0.5, ev.z, 0xffffff, 7, 1.6, 0.9, 0.45);         // humito
   } else if (ev.tipo === "explosion") {
@@ -549,6 +550,9 @@ export function mostrarEvento(ev) {
       anillo.position.set(ev.x, 0.08, ev.z);
       agregar(anillo, material, ev.forma === "onda" ? 0.35 : 0.5, opacidad, (f) => {
         anillo.scale.setScalar(0.4 + f * ev.alcance);
+        // Va pegado al animalito mientras crece
+        const quien = seguir && seguir();
+        if (quien) anillo.position.set(quien.dibX ?? quien.x, 0.08, quien.dibZ ?? quien.z);
       });
     }
   }
